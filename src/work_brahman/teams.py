@@ -674,6 +674,17 @@ def _book(project: str, book: str) -> float | None:
         return None
 
 
+def _branches(st: dict, pid, name: str) -> list[str]:
+    """The fan-out branches of a story this member works on now ("port:mac"): the last mark of the branch, not settled,
+    came from its pys window, or from its session by name (another machine's: mac/comp-mac-g1)."""
+    from .lanes import where
+    last = {e["step"]: e for e in st.get("events", []) if ":" in (e.get("step") or "")}
+    names = {m.get("id"): m["name"] for m in st["marks"]}
+    return [f"{names.get(sid.partition(':')[0], '?')}:{sid.partition(':')[2]}" for sid, e in last.items()
+            if e.get("status") not in shorts.SETTLED
+            and ((pid and (e.get("win") or {}).get("pid") == pid) or where(e.get("by") or "")[1] == name)]
+
+
 def observe(state: Path, tm: dict) -> list[dict]:
     """The card's rows in roster() order (rel, po, comp, rev, dbg, edu; then area), as they are
     right now. `kind` is the member's role, `role` its lineage (the page's links name it so)."""
@@ -696,7 +707,8 @@ def observe(state: Path, tm: dict) -> list[dict]:
                      "book": _book(r.get("project", ""), r.get("book", "")),
                      "stories": [{"id": st["id"], "part": bool(st.get("parent")),
                                   "step": (shorts._here(st) or {}).get("name", "")}
-                                 for st in sorted(mine, key=lambda st: -st["id"])],
+                                 for st in sorted(mine, key=lambda st: -st["id"])]
+                                + [{"id": st["id"], "part": False, "step": b} for st in stories for b in _branches(st, pid, g["name"])],
                      "also": [n for n in teams_of(state, r["lineage"]) if n != tm["team"]]})
     return rows
 

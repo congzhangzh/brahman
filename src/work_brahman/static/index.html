@@ -568,6 +568,10 @@ function drawLanes(sel) {
       title="${esc(tr("lanes.p." + p.kind, { at: clock(p.at), where: appName(p.where) }))}">${{ answer: "✓", reply: "💬", stop: "■" }[p.kind] || "•"}</div>`).join("");
     html += `<div class="lane owner"><div class="who"><span class="name">${esc(tr("lanes.you"))}</span></div><div class="track">${waits}${pts}</div></div>`;
   }
+  for (const f of v.fans || [])  // a fan-out: ⑂ where its branches split, ⑃ where they all settled
+    html += `<div class="lane fan"><div class="who"><span class="name">‖ ${esc(f.step)}</span></div><div class="track">`
+      + `<div class="point" style="left:${pct(f.split)}%" title="${esc(tr("lanes.fan_split", { at: clock(f.split) }))}">⑂</div>`
+      + (f.join ? `<div class="point" style="left:${pct(f.join)}%" title="${esc(tr("lanes.fan_join", { at: clock(f.join) }))}">⑃</div>` : "") + `</div></div>`;
   for (const se of sessions) {
     if (se.machine !== machine) { machine = se.machine; html += `<div class="lane"><div class="machine">${esc(machine)}${se.here ? ` <span class="here">${esc(tr("lanes.here"))}</span>` : ""}</div><div></div></div>`; }
     const key = se.machine + "/" + se.session, folded = S.lanesFold.has(key);

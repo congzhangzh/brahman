@@ -679,14 +679,11 @@ def checks(path: Path, *, offline: bool = False, name: str = "buddy", early=None
             f"keep its secret: cp {old_file} {webauth.owner_dir()}/owner.sha256 (mkdir -m 700 the folder first); "
             "or a new one: buddy auth new --append owner")
     if webauth.owner_on():  # the key slots first, loopback only
-        from . import events as _ev
-        old = [f"{len(_ev.tokens(state))} device token(s)"] if _ev.tokens(state) else []
         slots = webauth.slots()
         bad = [r["name"] for r in slots if not r["ok"]]
         row(not bad,
             f"auth: {len(slots)} key slot(s) in {webauth.owner_dir()} ({', '.join(r['name'] for r in slots)}): "
-            "each a login for web, events, terminal, Browser, assistant; loopback only"
-            + (f"; the event stream also takes {', '.join(old)}" if old else ""),
+            "each a login for web, events, terminal, Browser, assistant; loopback only",
             "a lost device: buddy auth remove <name>; a leak: buddy auth new --replace-all <name>"
             if not bad else f"not one SHA-256 hex line: {', '.join(bad)} (buddy auth new --replace <name>, or remove it)")
     else:  # no key slot: closed (fail closed, 2026-11-26)
@@ -741,10 +738,12 @@ def checks(path: Path, *, offline: bool = False, name: str = "buddy", early=None
     if mine:  # the owner's own lines beside our rules files (workbench.LOCAL): never touched by buddy setup
         row(True, f"rules: your own beside ours: {', '.join(mine)} (buddy setup never touches them; Claude follows them where they differ)")
     from . import events  # the event stream for other apps (events.py): off by default
-    ev, devices = events.mode(cfg), events.tokens(state)
-    if ev != "off" or devices:
-        row(True, f"event stream (GET /api/events): notify = {ev}, {len(devices)} device token(s)"
-            + (" (off: nothing is written)" if ev == "off" else ""), "")
+    ev = events.mode(cfg)
+    if ev != "off":
+        row(True, f"event stream (GET /api/events): notify = {ev}, read with a key slot's secret", "")
+    if (state / "device-tokens.json").exists():  # read by nothing since 2026-11-26 (the owner: "Yes, remove them")
+        row(None, "device tokens are not read any more: a native client reads the event stream with its key slot",
+            f"remove {state / 'device-tokens.json'}")
     for r in wrote[:5]:  # wrote, refused, not paired since
         row(None, f"wrote but not paired: {r['sender']} on {r['channel']} ({r['times']}×, last {r['last']})",
             f"if that is you: {r['allow']}, then restart the buddy")

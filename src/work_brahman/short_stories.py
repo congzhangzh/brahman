@@ -81,8 +81,20 @@ its own line with its time and note, so a try never overwrites the one before it
     buddy short mark 12 rerun --status doing                       (one more try, after all)
     buddy short mark 12 rerun --status skipped                     (giving up)
 
-A loop has 2 to 9 rounds, an open one up to 20 tries. Nothing nests (no fork in a loop, no loop in a fork): work that
-needs more is more than one short story.
+A mark can be a fan-out, parallel work: 2 to 9 branches that all start at once, each with its
+own status, note, time and session (the owner, 2026-11-27: "parallel work like porting to
+Windows/Linux/Mac is so common"; specs/story-parallel.md):
+
+    buddy short start "Port" --mark design --mark "port ‖ linux, mac, win" --mark release    (or "port || …")
+    buddy short mark 12 port --branch mac --status doing     (a branch by its name: without one it is refused)
+    buddy short mark 12 port --branch win --status skipped   ("no PC today")
+
+No join rule: the step is done once every branch is settled (done, failed or skipped), and the
+main line goes on. What came of it is never stored as a verdict: the card shows a summary worked
+out from the branches (✅ 2 · ❌ 1); what to do about a failed branch is the next mark's.
+
+A loop has 2 to 9 rounds, an open one up to 20 tries. Nothing nests (no fork in a loop, no loop in a fork, nothing inside a
+fan-out's branch): work that needs more is more than one short story.
 
 That other story can be linked to the step it does: a child story (specs/story-levels.md).
 Cards stay flat; a link gives the depth, one level only (a child has no children of its own):
@@ -91,6 +103,7 @@ Cards stay flat; a link gives the depth, one level only (a child has no children
     buddy short start "FreeRDP build" --parent 12:build                  → 13
     BUDDY_STORY=12:build buddy short start "FreeRDP build"               (the same, from the session's env)
     buddy short start "mac build" --parent 12:build:mac                  (a loop's round, by item or index)
+    buddy short start "mac port" --parent 12:port:mac                    (a fan-out's branch, by its name)
 
 The parent's step follows its child: doing while it runs, done or failed when it ends, and
 one line on the parent's card (→ #13 · 2/5 · freerdp). The child's card says ↑ part of #12.
@@ -129,6 +142,9 @@ LOOP_ITEMS = re.compile(r"^(.+?)\s*×\s*(.+[,，].+)$")  # "build × linux, mac,
 LOOP_OPEN = re.compile(r"^(.+?)(?:\s*×|\s+[x*])\s*[?？…]$")  # "rerun ×?": until a try works
 LOOP_TRIES, TRIES_SHOWN = 20, 5  # an open loop's tries at most, and the last ones on the card
 INDENT = "\u2003"  # an em space: Lark and Telegram keep it at the start of a line
+FAN = re.compile(r"^(.+?)\s*(?:‖|\|\|)\s*(.+)$")  # "port ‖ linux, mac, win" (ASCII: "port || …")
+FAN_BRANCHES = 9  # a fan-out's branches at most
+SETTLED = ("done", "failed", "skipped")
 CHILD_MARK = re.compile(r"^(.+?)\s*(?:→|->)\s*child$")  # "build → child": a child story is expected here
 EVENT_V = 1  # the event record's version: readers keep what they don't know
 
@@ -229,14 +245,14 @@ def start(state: Path, channels: list[Channel], chats: list[str], title: str, ma
     else:
         with _locked(state, str(_parent_number(parent))):  # parent's lock, then "next": never the other way
             p, m, k = _parent_ref(state, parent)
+            fan = m.get("fan")
+            where = {"branch": fan["branches"][k]["name"]} if fan else {"round": None if k is None else k + 1}
             story = _new(state, chats, title, marks, who, note, by=by, team=team, parent=
-                         {"story": p["id"], "step": m["name"], "round": None if k is None else k + 1,
-                          "title": p["title"], "label": m["name"] + _round(m.get("loop"), None if k is None else k + 1)})
-            slot = m["loop"]["rounds"][k] if k is not None else m
-            slot["child"] = _snapshot(story)
-            _mark(p, m["name"], "doing", round=None if k is None or m["loop"].get("open") else k + 1)
-            _event(p, t("short.ev.child", n=story["id"], step=m["name"] + _round(m.get("loop"), None if k is None else k + 1),
-                        title=title))
+                         {"story": p["id"], "step": m["name"], **where, "title": p["title"], "label": _label(m, k)})
+            _slot(m, k)["child"] = _snapshot(story)
+            _mark(p, m["name"], "doing", round=None if fan or k is None or m["loop"].get("open") else k + 1,
+                  branch=where.get("branch"))
+            _event(p, t("short.ev.child", n=story["id"], step=_label(m, k), title=title))
             _show(channels, p.get("chats") or list(p["copies"]), p)
             _save(state, p)
     n = story["id"]
@@ -439,10 +455,14 @@ def _parent_ref(state: Path, ref: str) -> tuple[dict, dict, int | None]:
         m = _find(p, step)
     if m is None:
         raise ValueError(t("short.child.no_step", n=n, step=rest, steps=join([x["name"] for x in p["marks"]])))
-    k, loop = None, m.get("loop")
-    if loop and loop.get("open") and rnd is not None:
+    k, loop, fan = None, m.get("loop"), m.get("fan")
+    if fan:  # a branch only by its name: nothing guesses which one
+        if rnd is None:
+            raise ValueError(t("short.fan.name_branch", name=m["name"], branches=join([b["name"] for b in fan["branches"]])))
+        k = _branch(m, rnd)
+    elif loop and loop.get("open") and rnd is not None:
         raise ValueError(t("short.loop.open_round", name=m["name"]))
-    if loop and rnd is None:  # the current round: the first one not settled and not linked yet
+    elif loop and rnd is None:  # the current round: the first one not settled and not linked yet
         k = next((i for i, r in enumerate(loop["rounds"]) if r["status"] in ("todo", "doing") and not r.get("child")), None)
         if k is None:
             raise ValueError(t("short.child.no_free_round", name=m["name"]))
@@ -453,14 +473,26 @@ def _parent_ref(state: Path, ref: str) -> tuple[dict, dict, int | None]:
             raise ValueError(t("short.loop.no_round", name=m["name"], round=rnd, n=len(loop["rounds"])))
     elif rnd is not None:
         raise ValueError(t("short.loop.not_loop", name=m["name"]))
-    slot = loop["rounds"][k] if k is not None else m
+    slot = _slot(m, k)
     if slot.get("child"):
-        raise ValueError(t("short.child.taken", name=m["name"] + _round(loop, None if k is None else k + 1),
-                           child=slot["child"]["id"]))
+        raise ValueError(t("short.child.taken", name=_label(m, k), child=slot["child"]["id"]))
     if slot["status"] not in ("todo", "doing"):
-        raise ValueError(t("short.child.settled", name=m["name"] + _round(loop, None if k is None else k + 1),
-                           status=slot["status"]))
+        raise ValueError(t("short.child.settled", name=_label(m, k), status=slot["status"]))
     return p, m, k
+
+
+def _slot(m: dict, k: int | None) -> dict:
+    """The step itself, or its loop's round k, or its fan-out's branch k (from 0)."""
+    if k is None:
+        return m
+    return m["fan"]["branches"][k] if m.get("fan") else m["loop"]["rounds"][k]
+
+
+def _label(m: dict, k: int | None) -> str:
+    """ "build 2/3 · mac" for a loop's round, "port ‖ mac" for a fan-out's branch (k from 0)."""
+    if m.get("fan") and k is not None:
+        return f"{m['name']} ‖ {m['fan']['branches'][k]['name']}"
+    return m["name"] + _round(m.get("loop"), None if k is None else k + 1)
 
 
 def _from(stop: dict) -> str:
@@ -481,7 +513,7 @@ def children(story: dict) -> list[int]:
     """The numbers of a story's child stories, in the order of its steps."""
     out = []
     for m in story["marks"]:
-        for slot in [m] + ((m.get("loop") or {}).get("rounds") or []):
+        for slot in [m] + ((m.get("loop") or {}).get("rounds") or []) + ((m.get("fan") or {}).get("branches") or []):
             if slot.get("child"):
                 out.append(slot["child"]["id"])
     return out
@@ -494,9 +526,12 @@ def _sync_parent(state: Path, channels: list[Channel], child: dict) -> None:
 
     def follow(p):
         m = _find(p, ref["step"])
-        k = ref.get("round")
-        loop = (m or {}).get("loop")
-        slot = loop["rounds"][k - 1] if m and loop and k and k <= len(loop["rounds"]) else m
+        k, b = ref.get("round"), ref.get("branch")
+        loop, fan = (m or {}).get("loop"), (m or {}).get("fan")
+        if fan and b is not None:
+            slot = next((x for x in fan["branches"] if _key(x["name"]) == _key(b)), None)
+        else:
+            slot = loop["rounds"][k - 1] if m and loop and k and k <= len(loop["rounds"]) else m
         if slot is None or (slot.get("child") or {}).get("id") != child["id"]:
             return False
         snap = _snapshot(child)
@@ -508,30 +543,34 @@ def _sync_parent(state: Path, channels: list[Channel], child: dict) -> None:
         if moved:
             why = t("short.child.stopped") if child.get("stop") else (child["events"][-1]["text"] if child["events"] else "")
             _mark(p, m["name"], want, f"#{child['id']}: {why}" if want == "failed" else "",
-                  round=None if not loop or loop.get("open") else k)
+                  round=None if not loop or loop.get("open") else k, branch=b if fan else None)
         if child["status"] != "running" and moved:
             _event(p, t("short.ev.child_ended", icon=ICON[want], n=child["id"],
-                        step=m["name"] + _round(loop, k if loop else None)))
+                        step=ref.get("label") or m["name"] + _round(loop, k if loop else None)))
     _change(state, channels, ref["story"], follow)
 
 
 def mark(state: Path, channels: list[Channel], number: int, name: str, *, status: str = "done",
-         note: str = "", took: str | None = None, round: int | None = None, by: dict | None = None,
+         note: str = "", took: str | None = None, round: int | None = None, branch: str | None = None,
+         by: dict | None = None,
          inputs: dict | None = None, outputs: dict | None = None, win: dict | None = None,
          links: dict | None = None, cost: dict | None = None) -> dict | None:
-    """A mark happened. took: the option a fork went down; round: a loop's round (from 1).
+    """A mark happened. took: the option a fork went down; round: a loop's round (from 1);
+    branch: a fan-out's branch, by its name (a fan-out takes no mark without one).
     by: who marks it (executor()); inputs, outputs: what the step used and made (key: value);
     win: the pys window the marking session runs in (window, pid, started), for the Lanes'
     attach (lanes.py); links: {"in": {key: url}, "out": {key: url}} for values whose repo was certain
     (links.py), kept as made."""
     def change(s):
-        m = _mark(s, name, status, note, took, round)
+        m = _mark(s, name, status, note, took, round, branch)
         _ids(s)
+        k = m["fan"]["last"] - 1 if m.get("fan") and branch is not None else None
+        who = _slot(m, k)  # a branch has its own session: each runs in its own
         moved = ""
         if by and by.get("by"):
-            if m.get("tag") and m["tag"] != by["tag"]:  # the step changed hands: one line says so
-                moved = f" · ↪ {m['tag']} → {by['tag']}"
-            m["by"], m["tag"] = by["by"], by["tag"]
+            if who.get("tag") and who["tag"] != by["tag"]:  # the step changed hands: one line says so
+                moved = f" · ↪ {who['tag']} → {by['tag']}"
+            who["by"], who["tag"] = by["by"], by["tag"]
         for key, got in (("in", inputs), ("out", outputs)):
             if got:
                 m[key] = {**m.get(key, {}), **got}
@@ -548,10 +587,11 @@ def mark(state: Path, channels: list[Channel], number: int, name: str, *, status
         out_links = (links or {}).get("out", {})
         made = (" · " + " ".join(f"[{k}={v}]({out_links[k]})" if k in out_links else f"{k}={v}"
                                  for k, v in outputs.items())) if outputs else ""
-        _event(s, _noted(f"{ICON[status]} {m['name']}" + (f" → {took_}" if took_ else "")
+        head = _label(m, k) if k is not None else m["name"]
+        _event(s, _noted(f"{ICON[status]} {head}" + (f" → {took_}" if took_ else "")
                          + _round(m.get("loop"), m["loop"].get("last") if m.get("loop") else None)
                          + made + moved, note),
-               step=m.get("id"), status=status, by=(by or {}).get("by"), **{"in": inputs or {}, "out": outputs or {}},
+               step=m.get("id") + (f":{who['name']}" if k is not None else ""), status=status, by=(by or {}).get("by"), **{"in": inputs or {}, "out": outputs or {}},
                **({"win": win} if win else {}))
     story = _change(state, channels, number, change)
     if story is not None and by and by.get("by"):
@@ -768,6 +808,8 @@ def _spec(text: str) -> dict:
 def _shape(text: str) -> dict:
     """A mark as planned. "CI green? yes | no=fix, rerun" is a fork: a question, then 2 to 4
     options split by |, each with up to 3 small steps after =, split by commas."""
+    if hit := FAN.match(text.strip()):
+        return _fan(text, hit)
     mark = min((c for c in "?？" if c in text), key=text.index, default="?")  # 通知？ too
     head, q, rest = text.partition(mark)
     if not q or "|" not in rest:
@@ -782,6 +824,60 @@ def _shape(text: str) -> dict:
     if any(len(o["steps"]) > OPTION_STEPS for o in options):
         raise ValueError(t("short.fork.steps", max=OPTION_STEPS, spec=text))
     return {"name": head.strip() + mark, "fork": {"options": options, "took": None}}
+
+
+def _fan(text: str, hit: re.Match) -> dict:
+    """ "port ‖ linux, mac, win": 2 to 9 branches with different names, all started at once."""
+    names = [x.strip() for x in re.split("[,，]", hit[2]) if x.strip()]
+    if not 2 <= len(names) <= FAN_BRANCHES or len({_key(x) for x in names}) < len(names):
+        raise ValueError(t("short.fan.branches", max=FAN_BRANCHES, spec=text))
+    return {"name": hit[1].strip(), "fan": {"branches": [{"name": x, "status": "todo"} for x in names]}}
+
+
+def _branch(m: dict, name: str) -> int:
+    """A fan-out's branch by its name, from 0."""
+    names = [b["name"] for b in m["fan"]["branches"]]
+    k = next((i for i, x in enumerate(names) if _key(x) == _key(name)), None)
+    if k is None:
+        raise ValueError(t("short.fan.no_branch", name=m["name"], branch=name, branches=join(names)))
+    return k
+
+
+def _spread(m: dict, branch: str | None, status: str, note: str) -> None:
+    """A fan-out's branch happened. The step is done once every branch is settled, whatever
+    each came to (no join rule: the card sums them up); doing once one has begun."""
+    fan = m["fan"]
+    if branch is None:
+        raise ValueError(t("short.fan.name_branch", name=m["name"], branches=join([b["name"] for b in fan["branches"]])))
+    k = _branch(m, branch)
+    b, now = fan["branches"][k], _now()
+    if status == "doing" and not b.get("since"):
+        b["since"] = now
+    b["status"], b["note"] = status, note or b.get("note", "")
+    b["at"] = now if status != "todo" else b.get("at")
+    fan["last"] = k + 1
+    if all(x["status"] in SETTLED for x in fan["branches"]):
+        m["status"] = "done"
+    else:
+        m["status"] = "todo" if all(x["status"] == "todo" for x in fan["branches"]) else "doing"
+    m["at"] = now
+
+
+def _fan_head(m: dict) -> str:
+    """ " ‖ 3" before it starts, " ‖ 3 · 1/3" while it runs, " ‖ 3 · ✅ 2 · ❌ 1" once settled."""
+    bs = m["fan"]["branches"]
+    if m["status"] == "todo":
+        return f" ‖ {len(bs)}"
+    if m["status"] in SETTLED:
+        return f" ‖ {len(bs)} · {summary(m)}"
+    return f" ‖ {len(bs)} · {sum(b['status'] in SETTLED for b in bs)}/{len(bs)}"
+
+
+def summary(m: dict) -> str:
+    """A fan-out's branches summed up by what they came to: "✅ 2 · ❌ 1". Worked out each time
+    it is shown, never stored (the owner, 2026-11-27: "a summary by result … from display side")."""
+    got = [x["status"] for x in m["fan"]["branches"]]
+    return " · ".join(f"{ICON[st]} {got.count(st)}" for st in ("done", "failed", "skipped", "doing", "todo") if st in got)
 
 
 def _loop(text: str) -> dict:
@@ -857,6 +953,8 @@ def _turn(m: dict, status: str, round: int | None) -> None:
 def rounds(m: dict) -> str:
     """A loop's progress for a one-line step name: " ×3 · 2/3", or "" for any other mark."""
     loop = m.get("loop")
+    if m.get("fan"):
+        return _fan_head(m)
     if not loop:
         return ""
     if loop.get("open"):
@@ -876,7 +974,7 @@ def _round(loop: dict | None, k: int | None) -> str:
 
 
 def _mark(story: dict, name: str, status: str, note: str = "", took: str | None = None,
-          round: int | None = None) -> dict:
+          round: int | None = None, branch: str | None = None) -> dict:
     if status not in ICON:
         raise ValueError(f"status {status!r} is not one of {', '.join(STATUSES)}")
     m = _find(story, name)
@@ -900,6 +998,11 @@ def _mark(story: dict, name: str, status: str, note: str = "", took: str | None 
         f["took"] = o["name"]
     if round is not None and not m.get("loop"):
         raise ValueError(t("short.loop.not_loop", name=m["name"]))
+    if branch is not None and not m.get("fan"):
+        raise ValueError(t("short.fan.not_fan", name=m["name"]))
+    if m.get("fan") and not (status == "todo" and branch is None):
+        _spread(m, branch, status, note)  # the note is the branch's own
+        return m
     if m.get("loop") and m["loop"].get("open") and not (status == "todo" and round is None):
         if round is not None:
             raise ValueError(t("short.loop.open_round", name=m["name"]))
@@ -923,6 +1026,9 @@ def _walk(story: dict) -> list[dict]:
         if m.get("loop"):  # a loop counts its rounds, not itself, so ◀ lands on a round
             out += m["loop"]["rounds"]
             continue
+        if m.get("fan"):  # a fan-out counts its branches: each gets its own ◀
+            out += m["fan"]["branches"]
+            continue
         out.append(m)
         f = m.get("fork")
         out += next((o["steps"] for o in f["options"] if o["name"] == f["took"]), []) if f else []
@@ -936,6 +1042,14 @@ def _here(story: dict) -> dict | None:
     way = _walk(story)
     return (next((m for m in way if m["status"] == "doing"), None)
             or next((m for m in way if m["status"] == "todo"), None))
+
+
+def heres(story: dict) -> list[dict]:
+    """Every place the work is: the branches of a fan-out not settled yet when the work is in
+    it (several ◀ at once), else the one _here."""
+    h = _here(story)
+    fan = next((m["fan"] for m in story["marks"] if m.get("fan") and any(b is h for b in m["fan"]["branches"])), None)
+    return [b for b in fan["branches"] if b["status"] not in SETTLED] if fan else [h] if h else []
 
 
 def _noted(head: str, note: str) -> str:
@@ -963,7 +1077,7 @@ def title(story: dict) -> str:
 
 
 def markdown(story: dict) -> str:
-    marks, here = _walk(story), _here(story)
+    marks, here, now = _walk(story), _here(story), heres(story)
     done = sum(m["status"] in ("done", "skipped") for m in marks)
     bar = "▓" * done + "░" * (len(marks) - done)
     lines = [f"**{done}/{len(marks)}** {bar} · {_elapsed(story)}"
@@ -989,10 +1103,14 @@ def markdown(story: dict) -> str:
             rounds = loop["rounds"]
             now = next((k + 1 for k, r in enumerate(rounds) if r["status"] in ("todo", "doing")), None)
             took = f" ×{len(rounds)}" + (f" ·{_round(loop, now)}" if now and m["status"] != "todo" else "")
-        took += _child_tag(m) if not loop else ""
+        fan = m.get("fan")
+        if fan:
+            took = _fan_head(m)
+        took += _child_tag(m) if not loop and not fan else ""
         lines.append(f"{ICON[m['status']]} {m['name']}{took}{at}{extra}"
                      + (f" — {m['note']}" if m.get("note") else "") + (t("short.here") + _tag(m) if m is here else ""))
         lines += _options(f, here) if f else []
+        lines += _branches(fan, now) if fan else []
         if loop and loop.get("open"):
             lines += _tries(loop, here)
         elif loop:
@@ -1020,6 +1138,22 @@ def _child_tag(slot: dict) -> str:
     head = f" → #{c['id']}" + ("" if c["status"] == "running" else " " + ICON[c["status"]])
     return (head + f" · {c['done']}/{c['total']}" + (f" · {c['who']}" if c.get("who") else "")
             + (" · ■" if c.get("stop") and c["status"] == "running" else ""))
+
+
+def _branches(fan: dict, now: list[dict]) -> list[str]:
+    """A fan-out's branches under it, one line each with who, when and a ◀ on each one still open."""
+    out = []
+    for k, b in enumerate(fan["branches"]):
+        if b["status"] in SETTLED and b.get("since"):
+            at = f" `{b['since'][11:16]}–{b['at'][11:16]}`"
+        elif b["status"] == "doing" and b.get("since"):
+            at = " " + t("short.fan.since", at=b["since"][11:16])
+        else:
+            at = f" `{b['at'][11:16]}`" if b.get("at") else ""
+        out.append(INDENT + ("└" if k == len(fan["branches"]) - 1 else "├") + f" {ICON[b['status']]} {b['name']}"
+                   + _tag(b) + at + _child_tag(b) + (f" — {b['note']}" if b.get("note") else "")
+                   + (t("short.here") if any(b is x for x in now) else ""))
+    return out
 
 
 def _tries(loop: dict, here: dict | None) -> list[str]:

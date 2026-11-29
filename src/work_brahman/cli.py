@@ -194,7 +194,7 @@ def _short(args, state: Path, channels: list, chats: list[str]) -> int:
     from . import notify
     spent = _step_cost(state, args, notify.config()) if a == "mark" else None  # [views.prices] from the live buddy.toml
     t = (shorts.mark(state, channels, args.number, args.name, status=args.status, note=args.note,
-                     took=args.took, round=args.round, by=shorts.executor(),
+                     took=args.took, round=args.round, branch=args.branch, by=shorts.executor(),
                      inputs=inputs, outputs=outputs, win=_pys_window(), links=found, cost=spent)
          if a == "mark" else
          shorts.plan(state, channels, args.number, args.marks) if a == "plan" else
@@ -611,11 +611,6 @@ def main() -> int:
     t.add_argument("--name", default="buddy", help="the service's name, for the restart hint")
     t = sub.add_parser("push", help="web push: test sends one notification to every subscribed browser")
     t.add_argument("action", choices=["test"])
-    t = sub.add_parser("token", help="device tokens: a native client reads GET /api/events (the event stream) "
-                                     "and nothing else; stored hashed, listed and revoked by name")
-    t.add_argument("action", choices=["add", "list", "revoke"])
-    t.add_argument("name", nargs="?", default="", help="the device's name (add, revoke)")
-    t.add_argument("--scope", default="events", choices=["events"], help="what it may read (events only)")
     sub.add_parser("tui", help="doctor, config, peers and the peer log in one terminal screen "
                               "(the workbench's Setup tab is the same)")
     t = sub.add_parser("config", help="a menu to change the setup: language, chats, tokens, pairing, port")
@@ -670,11 +665,12 @@ def main() -> int:
     t.add_argument("--mark", action="append", default=[], help="a mark expected (repeat, in order); "
                    "a fork: \"CI green? yes | no=fix, rerun\" (2-4 options, up to 3 steps each); "
                    "a loop: \"soak ×3\" or \"build × linux, mac, win\" (2-9 rounds); "
-                   "an open loop, a retry: \"rerun ×?\" (one line per try, up to 20)")
+                   "an open loop, a retry: \"rerun ×?\" (one line per try, up to 20); "
+                   "a fan-out, parallel work: \"port ‖ linux, mac, win\" or \"port || …\" (2-9 branches at once)")
     t.add_argument("--who", default="", help="who does the work, e.g. the session's name")
     t.add_argument("--note", default="")
     t.add_argument("--parent", default="", help="a child story of that step: \"12:build\", or \"12:build:mac\" "
-                   "for a loop's round (default: $BUDDY_STORY); one level, one child per step")
+                   "for a loop's round or a fan-out's branch (default: $BUDDY_STORY); one level, one child per step")
     t = tsub.add_parser("mark", help="a mark happened (added if it was not planned)")
     t.add_argument("number", type=int)
     t.add_argument("name")
@@ -682,6 +678,7 @@ def main() -> int:
     t.add_argument("--note", default="")
     t.add_argument("--took", help="for a fork: the option it went down")
     t.add_argument("--round", type=int, help="for a loop: the round, from 1 (default: the current one)")
+    t.add_argument("--branch", help="for a fan-out (\"port ‖ linux, mac, win\"): the branch, by its name (needed)")
     t.add_argument("--in", dest="inputs", action="append", metavar="KEY=VALUE",
                    help="what the step used: a SHA, a run id, an artefact (repeat it)")
     t.add_argument("--out", dest="outputs", action="append", metavar="KEY=VALUE",
@@ -824,34 +821,6 @@ def main() -> int:
         r = webpush.send(st, "brahman · push test", "If you see this, web push works.", "http://127.0.0.1:8787/")
         print(f"sent to {r['sent']} browser(s); failed {r['failed']}; dropped {r['dropped']} (gone)")
         return 0 if r["failed"] == 0 and r["sent"] else 1
-    if args.cmd == "token":  # device tokens for the event stream (events.py): no channel
-        from . import events
-        st = Path(os.environ.get("XDG_STATE_HOME", "~/.local/state")).expanduser() / "work_brahman"
-        if args.action == "list":
-            rows = events.tokens(st)
-            for r in rows:
-                print(f"{r['name']}\t{r['scope']}\tadded {r.get('added', '')}")
-            if not rows:
-                print("no device token: `buddy token add <name> --scope events`")
-            return 0
-        if not args.name:
-            print(f"buddy token {args.action} <name>", file=sys.stderr)
-            return 2
-        if args.action == "revoke":
-            if events.revoke_token(st, args.name):
-                print(f"revoked {args.name}")
-                return 0
-            print(f"no token named {args.name!r}", file=sys.stderr)
-            return 1
-        try:
-            tok = events.add_token(st, args.name, args.scope)
-        except ValueError as e:
-            print(e, file=sys.stderr)
-            return 2
-        print(tok)
-        print(f"device token {args.name!r} (scope {args.scope}): shown once, only its hash is kept. Send it as "
-              f"Authorization: Bearer to GET /api/events.", file=sys.stderr)
-        return 0
     if args.cmd == "tui":  # setting up, in one screen: no channel, no buddy state
         from . import buddy_tui
         return buddy_tui.run(install.config_path(args.config))

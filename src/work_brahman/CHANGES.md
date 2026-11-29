@@ -5,6 +5,25 @@ once, at the first start of a new version (following `[notify]`).
 
 ## Unreleased
 
+## 20261129.1
+
+- **Parallel steps in a short story, the fan-out** (the owner, 2026-11-27: "parallel work like porting to
+  Windows/Linux/Mac is so common"): `--mark "port ‖ linux, mac, win"` (or `||`) starts 2-9 branches at once, each
+  with its own status, note, time and session; `buddy short mark N port --branch mac`. The step is done once every
+  branch is settled, and the card sums them up (`✅ 2 · ❌ 1`); a ◀ on each open branch; a branch with waits of its
+  own is a child story (`--parent N:port:mac`). The rules file `buddy setup` installs says it in one line.
+  - **Across machines:** `--mark "port ‖ linux@linux, mac@mac"` gives each branch its own owner machine; only the
+    owner writes its branch, and every machine shows the same card, whatever order the events arrive in.
+  - **Lanes:** each branch is a bar named `port ‖ mac` in its own session's lane, under a `‖` row with ⑂ where the
+    branches split and ⑃ once every branch is settled.
+  - **The team card:** a member working on a branch shows it while it is open, `#N ▶ port:mac`.
+- **`buddy token` is removed** (the owner, 2026-11-26: "Yes, remove them"): the event stream's device tokens are
+  gone, so a script that runs `buddy token` now fails. A native client (the shell's notifications) reads
+  `GET /api/events` with its own key slot's secret instead (`buddy auth new --append <name>`). A leftover
+  `device-tokens.json` is read by nothing, and `buddy doctor` says to remove it.
+- **Fixed: a story shared between machines could show two different cards.** Each step is now folded in its owner's
+  order, not in the order its events arrived, so a replay after being away gives every machine the same card.
+
 ## 20261126.4
 
 - **Your own lines beside each rules file** (the owner, 2026-11-26: "publish with default without .local, and user

@@ -85,7 +85,9 @@ def _bars(story: dict, prefix: str = "") -> list[dict]:
             by = m.get("by", "")
         machine, session, agent = where(by)
         win = next((e["win"] for e in reversed(evs) if isinstance(e.get("win"), dict)), None)
-        out.append({"step": prefix + names.get(sid, sid), "id": prefix + sid, "n": order.get(sid), "machine": machine, "session": session,
+        base, _, branch = sid.partition(":")  # a fan-out's branch, s2:mac: "port ‖ mac"
+        out.append({"step": prefix + names.get(base, base) + (f" ‖ {branch}" if branch else ""), "id": prefix + sid,
+                    "n": order.get(base), "machine": machine, "session": session,
                     "agent": agent, "win": win,
                     "start": _ts((start or last)["at"]), "end": _ts(end["at"]) if end else None,
                     "status": (end or last).get("status", "doing"), "open": end is None and start is not None})
@@ -181,6 +183,12 @@ def of_story(state: Path, number: int, now: float | None = None, local: set[str]
                      "here": m in local, "window": str(w["window"]) if w else "", "live": live(w)})
     rows.sort(key=lambda r: (not r["here"], r["machine"], first[(r["machine"], r["session"])], r["session"], r["agent"] != "",
                              min(b["start"] for b in r["bars"])))
+    fans = []  # a fan-out's split (its first branch began) and join (every branch settled)
+    for m in s["marks"]:
+        own = [b for b in bars if m.get("fan") and b["id"].startswith(m.get("id", "") + ":")]
+        if own:
+            fans.append({"step": m["name"], "split": min(b["start"] for b in own),
+                         "join": max(b["end"] for b in own) if m["status"] == "done" else None})
     times = ([b["start"] for b in bars] + [b["end"] for b in bars if b["end"]]
              + [p["at"] for p in owner["points"]] + [w["start"] for w in owner["waits"]] + [w["end"] for w in owner["waits"]])
     t0 = min(times + [_ts(s.get("started", ""))]) if times else _ts(s.get("started", ""))
@@ -188,4 +196,4 @@ def of_story(state: Path, number: int, now: float | None = None, local: set[str]
     if s.get("status") == "running":
         t1 = max(t1, now)
     return {"id": f"short-story:{number}", "title": s["title"], "status": s.get("status"), "t0": t0, "t1": t1,
-            "lanes": rows, "owner": owner}
+            "lanes": rows, "owner": owner, "fans": fans}

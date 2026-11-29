@@ -24,21 +24,18 @@ any client may read it; nothing in brahman depends on one.
   kind is story | team | ask | post. `ref` (short-story:12, long-story:3, team:kit) is what the page's privacy
   rules judge. A private story or team (privacy.private_ref; one not found too: fail closed) is written
   with a fixed title, "🔒 A private story changed", and no body or link, here and in web push alike
-  (webpush.WebPush._event): the owner's own view of the stream is a device token's, a bearer token. A comment `: keep-alive` every KEEPALIVE seconds keeps a tunnel from idling out.
+  (webpush.WebPush._event): a reader's secret is a bearer secret, and a phone's lock screen is seen by anyone. A comment `: keep-alive` every KEEPALIVE seconds keeps a tunnel from idling out.
 - **Resume**: Last-Event-ID (the header, or ?last= for a client that can't set it) replays what
   came after it from the ring; when one after it was already dropped → `event: gap` first. No Last-Event-ID:
   new events only (a client that connects for the first time is not shown the past).
-- **Device tokens** (`buddy token add <name> --scope events`): a read-only credential for a native
-  client, for /api/events and nothing else. Stored as a SHA-256 hash in state/device-tokens.json
-  (chmod 600); listed and revoked by name. None exist until one is added.
+- **Who reads it**: the owner's login, as for every page (a key slot's cookie, or `Authorization: Bearer
+  <a slot's secret>` from a native client such as the shell). The device tokens that once read it alone are
+  gone (the owner, 2026-11-26: "Yes, remove them"); a leftover state/device-tokens.json is read by nothing.
 """
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
-import secrets
 import time
 from pathlib import Path
 
@@ -51,7 +48,6 @@ KEEPALIVE = 15.0  # seconds between keep-alive comments
 STALL = 60.0  # seconds a write may wait on a reader that stopped reading (a sleeping phone); then the stream ends
 POLL = 1.0  # seconds between looks at the ring
 KINDS = ("story", "team", "ask", "post")
-SCOPES = ("events",)
 
 
 def path(state: Path) -> Path:
@@ -155,76 +151,6 @@ def last_id(header: str | None) -> int | None:
 def frame(ev: dict) -> bytes:
     """One event as SSE: its id and one data line (JSON has no raw newline in it)."""
     return f"id: {ev['id']}\ndata: {json.dumps(ev, ensure_ascii=False)}\n\n".encode()
-
-
-# Device tokens: read-only, one scope
-
-def tokens_path(state: Path) -> Path:
-    return state / "device-tokens.json"
-
-
-def tokens(state: Path) -> list[dict]:
-    try:
-        d = json.loads(tokens_path(state).read_text(encoding="utf-8"))
-        return d if isinstance(d, list) else []
-    except (OSError, ValueError):
-        return []
-
-
-def _hash(tok: str) -> str:
-    return hashlib.sha256(tok.encode()).hexdigest()
-
-
-def _save_tokens(state: Path, rows: list[dict]) -> None:
-    p = tokens_path(state)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(rows, indent=1), encoding="utf-8")
-    tmp.chmod(0o600)
-    tmp.replace(p)
-
-
-def add_token(state: Path, name: str, scope: str = "events") -> str:
-    """A new device token: returned once, only its hash kept. A name already there is an error."""
-    if scope not in SCOPES:
-        raise ValueError(f"scope: one of {', '.join(SCOPES)}")
-    if not name or not all(c.isalnum() or c in "-_." for c in name) or len(name) > 40:
-        raise ValueError("name: letters, digits, - _ . (up to 40)")
-    tok = "bev_" + secrets.token_urlsafe(32)
-    state.mkdir(parents=True, exist_ok=True)
-    with portable.locked(state / ".events.lock"):
-        rows = tokens(state)
-        if any(r["name"] == name for r in rows):
-            raise ValueError(f"a token named {name!r} exists: revoke it first")
-        rows.append({"name": name, "scope": scope, "sha256": _hash(tok),
-                     "added": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
-        _save_tokens(state, rows)
-    return tok
-
-
-def revoke_token(state: Path, name: str) -> bool:
-    if not tokens(state):
-        return False
-    with portable.locked(state / ".events.lock"):
-        rows = tokens(state)
-        left = [r for r in rows if r["name"] != name]
-        _save_tokens(state, left)
-    return len(left) != len(rows)
-
-
-def device(state: Path, headers) -> dict | None:
-    """The device token this request carries (Authorization: Bearer), or None."""
-    auth = headers.get("Authorization") or ""
-    if not auth.startswith("Bearer "):
-        return None
-    rows = tokens(state)
-    if not rows:
-        return None
-    h = _hash(auth[7:].strip())
-    for r in rows:
-        if hmac.compare_digest(r.get("sha256", ""), h):
-            return r
-    return None
 
 
 # The channel: the same decision as web push, delivered to the ring

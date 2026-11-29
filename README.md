@@ -144,10 +144,8 @@ The browser's push carries the same `id`, so a client that gets both shows one. 
 (`event: gap` when one you missed is no longer there); a first connection gets new events only. A
 `: keep-alive` comment comes every 15 seconds; a reader that stops reading for a minute is
 disconnected and resumes when it comes back. The public view, or `?public=1`, gets only the
-events of stories and teams the public page shows. It needs the page's login; a native client can
-use a device token instead, which reads this stream and nothing else: `buddy token add <name>`
-prints it once (only its hash is kept), then send it as `Authorization: Bearer <token>`;
-`buddy token list` and `buddy token revoke <name>`.
+events of stories and teams the public page shows. It needs the page's login; a native client sends
+its own key slot's secret as `Authorization: Bearer <secret>` (`buddy auth new --append <name>`).
 The page is never framed by another one (`X-Frame-Options: DENY`): open it in a tab or a
 window of its own.
 

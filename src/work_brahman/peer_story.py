@@ -39,16 +39,21 @@ def _state(env=None) -> Path:
 
 
 def parse_steps(specs: list[str], me: str) -> list[dict]:
-    """"a1", "b1@mac" → [{"name": "a1", "owner": me}, {"name": "b1", "owner": "mac"}]."""
+    """"a1", "b1@mac" → [{"name": "a1", "owner": me}, {"name": "b1", "owner": "mac"}]; a fan-out,
+    "port ‖ linux@linux, mac@mac", is a step per branch, "port:mac", each with its own owner machine."""
+    from .short_stories import FAN
     out = []
     for s in specs:
-        name, _, owner = s.partition("@")
-        name, owner = name.strip(), (owner.strip() or me)
-        if not name or not P.NAME_RE.match(owner) or len(name) > 80:
-            raise ValueError(f"a step is <name> or <name>@<machine>: {s!r}")
-        if any(x["name"] == name for x in out):
-            raise ValueError(f"step {name!r} twice")
-        out.append({"name": name, "owner": owner})
+        hit = FAN.match(s.strip())
+        head = hit[1].strip() + ":" if hit else ""
+        for x in hit[2].split(",") if hit else [s]:
+            name, _, owner = x.partition("@")
+            name, owner = head + name.strip(), (owner.strip() or me)
+            if name == head or ":" in name[len(head):] or not P.NAME_RE.match(owner) or len(name) > 80:
+                raise ValueError(f"a step is <name> or <name>@<machine> (no ':'), a fan-out <name> ‖ <b>@<machine>, …: {s!r}")
+            if any(x["name"] == name for x in out):
+                raise ValueError(f"step {name!r} twice")
+            out.append({"name": name, "owner": owner})
     return out
 
 
@@ -65,7 +70,7 @@ def view(story: str, env=None) -> dict | None:
         return None
     steps = {s["name"]: {"name": s["name"], "owner": s["owner"], "status": "todo", "by": "", "note": "", "at": ""}
              for s in p.get("steps", []) if isinstance(s, dict) and "name" in s and "owner" in s}
-    for e in evs:
+    for e in sorted(evs, key=lambda e: (e["origin"], e["seq"])):  # each step in its owner's order, however they came
         s = steps.get(e["step"])
         if s is None or e["origin"] != s["owner"]:  # only a step's owner speaks for it
             continue
@@ -130,7 +135,13 @@ def start(title: str, specs: list[str], cfg: dict, key: bytes, *, config: Path |
     env = os.environ if env is None else env
     me = cfg["name"]
     steps = parse_steps(specs, me)
-    marks = [f"{s['name']}@{s['owner']}" for s in steps]
+    marks = []  # the card's marks: a branch "mac@mac" under its fan-out "port ‖ linux@linux, mac@mac"
+    for s in steps:
+        head, _, b = s["name"].partition(":")
+        if b and marks and marks[-1].startswith(head + " ‖ "):
+            marks[-1] += f", {b}@{s['owner']}"
+        else:
+            marks.append(f"{head} ‖ {b}@{s['owner']}" if b else f"{s['name']}@{s['owner']}")
     config = config or install.config_path(None)
     local = shorts.start(_state(env), [], _linked_chats(config), title, marks, who=f"{me}/peer story")
     story = f"{me}#{local['id']}"
@@ -181,10 +192,11 @@ def apply(event: dict, me: str, env=None) -> None:
     s = next((x for x in (v or {}).get("steps", []) if x["name"] == event["step"]), None)
     if s is None or s["owner"] != event["origin"]:
         return
-    name = f"{s['name']}@{s['owner']}"
+    head, _, b = s["name"].partition(":")  # a fan-out's branch marks its branch only
     try:
         by = s["by"] or event["origin"]  # "<machine>/<session>": the step's lane in the swimlanes
-        shorts.mark(_state(env), [], int(n), name, status=s["status"], note=s["note"], by={"by": by, "tag": by})
+        shorts.mark(_state(env), [], int(n), head if b else f"{head}@{s['owner']}", branch=f"{b}@{s['owner']}" if b else None,
+                    status=s["status"], note=s["note"], by={"by": by, "tag": by})
     except (ValueError, KeyError):  # the local story was ended or changed by hand: the view still has it
         pass
 

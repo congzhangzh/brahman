@@ -134,7 +134,8 @@ def record(state: Path, story: int, step: str, name: str | None, tool: str, inp:
     from . import short_stories as shorts
     with shorts._locked(state, str(story)):
         s = shorts.load(state, story)
-        m = next((m for m in (s or {}).get("marks", []) if m.get("id") == step), None)
+        sid = step.partition(":")[0]  # a fan-out's branch, s3:mac, is its step's
+        m = next((m for m in (s or {}).get("marks", []) if m.get("id") == sid), None)
         changed = False
         if m is not None and name and name not in m.setdefault("tools", []):
             m["tools"].append(name)

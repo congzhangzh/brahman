@@ -625,14 +625,8 @@ class Web:
                 return True
 
             def _authed(self, path: str) -> bool:
-                """A key slot: its cookie (the login form) or Bearer <its secret> (webauth.ok). A device token
-                (events.py) reads GET /api/events and nothing else."""
-                from . import events, webauth
-                if path not in webauth.PUBLIC and events.device(web.state, self.headers) is not None:
-                    if self.command == "GET" and path == "/api/events":
-                        return True
-                    self._send(403, b"a device token reads GET /api/events only", "text/plain")
-                    return False
+                """A key slot: its cookie (the login form) or Bearer <its secret> (webauth.ok)."""
+                from . import webauth
                 if path in webauth.PUBLIC or webauth.ok(self.headers):
                     return True
                 if self.command == "GET" and not path.startswith("/api/"):

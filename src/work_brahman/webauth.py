@@ -15,7 +15,7 @@ another user on the machine is refused (web._owner). Every request but the publi
 - **No slot: closed** (fail closed): the page says what to run, and nothing else is answered.
 - Public: the manifest, the icons and the Service Worker (code and pictures; iOS fetches the manifest without
   cookies), and /api/health's works-or-not.
-- The event stream's device tokens (events.py) read GET /api/events and nothing else.
+- The event stream (events.py) takes the same login; a native client sends its slot's secret as Bearer.
 
 The trust root is the first SSH key: owner_dir(). BUDDY_WEB_TOKEN and [web] hosts are read by nothing (since
 2026-11-26); doctor says to remove a leftover one.

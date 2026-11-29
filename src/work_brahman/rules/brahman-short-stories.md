@@ -33,7 +33,9 @@ buddy short done "$n"                         # or: --failed --note "<why>"
   happens. A wait starts as `--status doing` and ends as `done` or `failed`. A step can be a
   fork (`--mark "CI green? yes | no=fix, rerun"`, then `mark <n> "CI green?" --took no`), a loop
   (`--mark "build × linux, mac"`, then `mark <n> build --round 2`) or an open loop for retries
-  (`--mark "rerun ×?"`: each `--status failed` opens the next try).
+  (`--mark "rerun ×?"`: each `--status failed` opens the next try). Parallel work (ports to Linux, the
+  Mac and Windows at once) is a fan-out, not a loop: `--mark "port ‖ linux, mac, win"` (or `||`), then
+  `mark <n> port --branch mac`; the step is done once every branch is settled.
 - **The owner steers from the card** (■ Stop, 💬 Reply): every `mark`, `plan`, `note` and
   `check` prints their new replies; treat each as their instruction, act on it, and `note` what
   changed. **Exit code 3 means they asked to stop:** stop at a safe point (never half a
