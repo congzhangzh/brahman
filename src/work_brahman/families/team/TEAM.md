@@ -64,7 +64,7 @@ other, have professional parts, a stable relationship, and dynamic by release ma
 
 A rule for every role. Scripts gather the information and scripts analyze it; Claude writes the
 scripts and improves them. The model runs at run time only for a person's ask (a chat turn, a long
-story, "why did QQQM move?"), on that person's own login. A scheduled job or a duty never calls the
+story, "why did last night's build fail?"), on that person's own login. A scheduled job or a duty never calls the
 model. If automatic work ever needs one, it uses an API key, set on purpose in config and shown
 in the audit, never someone's subscription login. The owner's reason: "Anthropic is a good
 company; save them and support them."

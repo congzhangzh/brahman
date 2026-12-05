@@ -641,7 +641,7 @@ def main() -> int:
     ask.add_argument("options", nargs="+", metavar="KEY=LABEL")
     t = sub.add_parser("notify", help="one notice from another program on this machine, posted like any post: "
                        "the event stream, web push, the iPhone app, the web chat and the chat apps, each as [notify] says")
-    t.add_argument("title", help="its first line, e.g. '📈 GOOGL: buy signal'")
+    t.add_argument("title", help="its first line, e.g. '📦 backup finished'")
     t.add_argument("--body", default="", help="the text under it (markdown); the title alone when empty")
     sub.add_parser("bitable", help="sync runs, asks, PRs, threads to the Lark Base now; print its link")
     stories = sub.add_parser("stories", help="every upstream MR story, and whose turn it is")

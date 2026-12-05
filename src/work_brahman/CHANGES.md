@@ -5,6 +5,11 @@ once, at the first start of a new version (following `[notify]`).
 
 ## Unreleased
 
+## 20261205.2
+
+- **The examples in the help and the team guide are neutral now**: `buddy notify --help` shows a backup
+  finishing, and the team guide's example of a person's own ask is a question about a failed build.
+
 ## 20261205.1
 
 - **Your own extra spaces.** Spaces beyond the shell's four (the workbench, Remote Desktop, the Terminal, the
