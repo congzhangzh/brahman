@@ -4,8 +4,8 @@
 
 Work is done by long-lived member sessions, one per area, assigned by the **release manager**
 (a role, one per kit). Subagents are short tasks inside one session; members are sessions. A team
-has one po and one rel, and any number of comp members, one per area (`<context>-comp-<area>-g<N>`),
-plus dbg, edu or rev as needed. No main comp: coordination stays with the RM and the PO.
+has one rel, one po (or one po per product area, e.g. the app and the server: `<context>-po-<area>-g<N>`), and any
+number of comp members, one per area (`<context>-comp-<area>-g<N>`), plus dbg, edu or rev as needed. No main comp: coordination stays with the RM and the PO.
 
 **Names:** `<context>-<role>[-<area>]-g<N>`, the context first (the owner, 2026-11-19: so window lists, pys groups and a restore sort by project: `rdp-po-g2`, `rdp-rel-g1` sit together), then the role, then the area when a role has several members (the owner, 2026-11-23: "context-role-morecontext-gN", so a project's members also sort by role: `ghostty-comp-win-g1`, `freerdp-comp-audio-g1`). Names given before 2026-11-23 (`shadow-comp-g4`, `freerdp-audio-comp-g1`) keep their form until their next generation, which takes the new one. The role is one of `po` product owner, `rel` release
 manager, `rev` review, `comp` component developer (the owner, 2026-11-17: "component developer", not "member"), `dbg` tricky debugging (the owner, 2026-11-12: a
@@ -37,7 +37,15 @@ can grow better with the years, so compaction alone doesn't end it. When it trul
 forgets decisions, repeats fixed mistakes, loses focus) it writes its book, `role-<role>.md` in
 its project memory, hands the duty to `<context>-<role>[-<area>]-g<N+1>` and retires in peace. The member or the RM
 proposes that (age shows as `ctx N%` in the session's status line); the owner decides. Every member
-keeps its book current. A release manager may start members in pys windows itself, after
+keeps its book current. **"Start" and "resume" are one word** (the owner, 2026-12-03: "for user view start/resume
+be the same meaning, which mean the right start point"): when he says either for a member, the RM or the chief
+picks the right start point. **Resume** the same session while it is young: not handed over, `ctx` < 50% and
+< 5 compactions, no aging signs. **Start** `g<N+1>` when it has handed over or is too old (`ctx` ≥ 50% or ≥ 5
+compactions, or aging signs). The book is written while the member still runs (warm), as it ages; a stopped,
+too-old session is never resumed just to write it (a cold start, the costliest). The successor learns from the book
+and the local files, never by reading the old session's raw transcript. Books are kept saved by script: `buddy team books
+--due` (the chief and the RM remind those due), a reminder after each compaction (`book-hook`), a save before
+`/exit`; after a crash, `buddy team book-tail <name>` drafts what the book is missing for the successor to correct. A release manager may start members in pys windows itself, after
 the owner's go per member, and records each join, handover and retirement on its kit's team card with
 `buddy-team` (RM only; the card shows each member's window, age, book and short stories, and a
 💬 Reply from the owner wakes the RM).
@@ -50,6 +58,39 @@ writes and improves the scripts. The model runs at run time only for a person's 
 person's own login; a scheduled job or duty never calls it (if one ever must, an API key set on
 purpose and shown in the audit). Every review asks: a new model call at run time, why can't a
 script do it?
+
+**Plain tables for the owner, one per role** (the owner, 2026-12-05: "say human word"; "po focus on feature, and
+rel focus on engineering and release"; "rel response for po's expect"). No commit ids, run ids, paths or member
+names in what he reads; they stay in books and messages between sessions. Status everywhere: ✅ Out · 🛠 Building ·
+⏳ Waiting (on what) · ⏸ Parked.
+- **The PO shows the product, from the user's side:** `| Type | Name | What the user gets / sees | Sure? | Release |
+  Status | Blocked on | Going for | Progress |`. Type ✨ Feature / 🐞 Bug; Sure? for bugs only (✅ Proven · 🔎 Likely · ❓ Unknown), "—" for features;
+  Release = the version that carries it to users ("next" with its number once known), else "—". Rows by status,
+  features first. No causes or code: those are the RM's.
+- **The RM shows releases and engineering, from the build side:** `| Release | What it carries | Checks | Problem |
+  Reason | Sure? | Status | Blocked on | Going for | Progress |`. What it carries names the PO's features in the PO's words, so the two tables join on
+  Release; Checks = what was tested and how many passed (local, CI round, a real machine); Problem / Reason / Sure? in
+  plain words. The RM answers for the PO's expectations: every PO row it cannot carry in the next release, it says why.
+- **What blocks it, how long, how far** (the owner, 2026-12-05: "show what's it's block and how long it has done, the
+  progress of it too"), on every row not ✅ Out: **Blocked on** who or what it waits for ("your word", "the CI round",
+  "nothing"); **Going for** how long since the work started and, for a wait, since when ("2 h 10 min; waiting on you
+  since 03:18Z, 1 h 11 min"); **Progress** how far ("3 of 7 steps", "dry run passed, the release next"), from the story
+  card's steps when there is one. **Rows waiting on the owner's word come first, oldest first.** Times from facts, never
+  from memory: the clock (`date -u`) and the card or message that started the wait; no fact → "since ? (not
+  recorded)". Record when each ask reaches the owner, so "how long" can be computed.
+
+**Other machines over the owner's private mesh** (the owner, 2026-12-05: "use mesh network to easy connect and do fast
+iteration"; "as we connect all computer, it should boost you work"). When the owner runs a private mesh network (a VPN
+mesh, say), work on another machine (a test host, a build rig, another OS) reaches it over the mesh directly:
+`ssh -n -o BatchMode=yes -o ConnectTimeout=5 <user>@<mesh address>`, never through a tunnel the owner must start; a
+machine up on the mesh is ready for work. Always `-n` (or a here-doc): without it ssh can wait on stdin.
+- **Iterate on the owner's own machines** over the mesh (build, test, fix, again), in a container when one fits; spend
+  a CI round only once a batch passes locally.
+- **Except work on the mesh itself** (its config, keys, routes, deploys): never depend on the mesh you change; keep a
+  second path open first, and check that a peer still answers after each step.
+- A machine down: say so with the evidence (ping, the ssh error), ask the owner once; no workaround on his machines.
+- Sudo or a restart on the owner's machines still needs his go: the mesh makes the work faster, not who decides.
+- The machines (mesh addresses, users) are listed in the owner's own `brahman-team.local.md`, never in this file.
 
 Read the detail, `buddy-team doc` (it prints TEAM.md), when starting, resuming, retiring or briefing a
 session, or naming one (roles table, where each role lives, the book, the team card, starting a member).

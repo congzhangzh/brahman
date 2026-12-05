@@ -31,6 +31,7 @@ from lark_oapi.core.log import handler as _sdk_stdout, logger as _sdk_log
 _sdk_log.removeHandler(_sdk_stdout)
 
 from . import others
+from .feishu_lazy import threads_refused  # the refusals' file: no SDK, so doctor reads it cheaply
 from .channel import Incoming
 from .text import t
 
@@ -44,34 +45,6 @@ LOG_LEVEL = lark.LogLevel.WARNING
 TIMEOUT = 15  # seconds per message call (the SDK has none: on a limited network a call waited forever, 2026-11-26)
 NET = "net"  # _last.code of a call that didn't get through: the app is not reached (reach.py), nothing to retry
 QUOTA_CODES = (99991403,)  # the month's API quota: a plain reply fails the same way, no fallback
-
-
-def _threads_file():
-    from pathlib import Path
-    import os
-    return Path(os.environ.get("XDG_STATE_HOME", "~/.local/state")).expanduser() / "work_brahman" / "threads.json"
-
-
-def threads_refused(app_id: str, name: str, code) -> None:
-    """Keep that this app's thread replies were refused, and with which code (doctor reads it)."""
-    import time
-    f = _threads_file()
-    try:
-        data = json.loads(f.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        data = {}
-    if app_id in data:
-        return
-    data[app_id] = {"app": name, "code": code, "at": time.strftime("%Y-%m-%d %H:%M")}
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps(data, indent=1), encoding="utf-8")
-
-
-def threads_refusals() -> dict:
-    try:
-        return json.loads(_threads_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
 
 
 def ws_module():

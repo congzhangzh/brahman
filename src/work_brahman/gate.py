@@ -106,7 +106,7 @@ def log(state: Path, kind: str, verdict: str, **fields) -> None:
 # It can't read a key it can't see, so even a key without a passphrase can't push.
 HIDE_DIRS = (".ssh", ".gnupg", ".config/gh", ".docker", ".local/share/keyrings", ".aws", ".kube",
              ".password-store", ".config/hub", ".config/glab-cli",
-             ".config/brahman")  # brahman's one config folder: buddy.env, the assistant's and the shell's secrets
+             ".config/brahman")  # brahman's one config folder: buddy.env, other parts' secrets
 HIDE_FILES = (".git-credentials", ".netrc", ".pypirc", ".npmrc")
 WRITE = (".claude", ".claude.json", ".codex", ".cache")  # the engines' own state, and caches
 

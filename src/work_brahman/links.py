@@ -1,4 +1,4 @@
-"""Links for a step's --in / --out values (Boss Cong, 2026-11-15/16: "the details view with URLs that
+"""Links for a step's --in / --out values (the owner, 2026-11-15/16: "the details view with URLs that
 point to the source"; "your values need the right context, be careful"; "the computer first").
 
 A wrong link is worse than none: he taps it while debugging and lands on another repo's run. So a

@@ -9,7 +9,7 @@
 
 The config lives in one folder, $XDG_CONFIG_HOME/brahman/ (default ~/.config/brahman/, 0700): buddy.toml,
 and buddy.env for the secrets (chmod 600), beside the other parts' own files (effects.json,
-assistant.toml, …). It is the only place looked at; `-c` names another (tests, a second buddy),
+peers.toml, …). It is the only place looked at; `-c` names another (tests, a second buddy),
 its buddy.env beside it. Nothing here writes over a file: an
 existing one is kept as a dated backup with --force, or the command refuses and says where
 it is.
@@ -32,7 +32,7 @@ ENV_NAME = "buddy.env"  # the secrets, beside buddy.toml, 0600 (the owner, 2026-
 
 def config_dir(env=os.environ) -> Path:
     """$XDG_CONFIG_HOME/brahman (default ~/.config/brahman): the one place of brahman's config, a file
-    per part (buddy.toml, buddy.env, effects.json, assistant.toml, …), each part reading only its own."""
+    per part (buddy.toml, buddy.env, effects.json, peers.toml, …), each part reading only its own."""
     base = env.get("XDG_CONFIG_HOME") or ""
     root = Path(base) if base and Path(base).is_absolute() else Path.home() / ".config"  # XDG: a relative one is ignored
     return root / "brahman"
@@ -623,7 +623,7 @@ def checks(path: Path, *, offline: bool = False, name: str = "buddy", early=None
                 (f"{seen[0]['allow']} (you wrote from it {seen[0]['times']}×; or Link in the Setup tab, L in buddy tui)"
                  if seen else f"write anything to the bot, then Link in the Setup tab (L in buddy tui), or "
                  f"buddy allow {mine_id} --chat {chat}<your direct chat with the bot>") + ", then restart the buddy")
-    from .feishu import threads_refusals  # a thread reply refused: the buddy replied in the main chat
+    from .feishu_lazy import threads_refusals  # a thread reply refused (no SDK: feishu_lazy.py)
     for app_id, r in threads_refusals().items():
         if app_id in (os.environ.get("FEISHU_APP_ID"), os.environ.get("LARK_APP_ID")):
             row(None, f"{r['app'].capitalize()} app {app_id}: thread replies refused (code {r['code']}, {r['at']}): "
@@ -683,7 +683,7 @@ def checks(path: Path, *, offline: bool = False, name: str = "buddy", early=None
         bad = [r["name"] for r in slots if not r["ok"]]
         row(not bad,
             f"auth: {len(slots)} key slot(s) in {webauth.owner_dir()} ({', '.join(r['name'] for r in slots)}): "
-            "each a login for web, events, terminal, Browser, assistant; loopback only",
+            "each a login for web, events, terminal, Browser and other local pages; loopback only",
             "a lost device: buddy auth remove <name>; a leak: buddy auth new --replace-all <name>"
             if not bad else f"not one SHA-256 hex line: {', '.join(bad)} (buddy auth new --replace <name>, or remove it)")
     else:  # no key slot: closed (fail closed, 2026-11-26)

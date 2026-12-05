@@ -44,7 +44,8 @@ other, have professional parts, a stable relationship, and dynamic by release ma
   (`claude --name <new>`), and the RM renames it on the card with `buddy-team rename <old> <new>`,
   which keeps its generation and its history. No alias for an old name.
 - **Many comps per team, one per area** (the PO, 2026-11-20: the RDP kit holds shadow, audio, web,
-  SDL …): a team has one po and one rel, and any number of comp members, one per area
+  SDL …): a team has one rel, one po (or one po per product area, e.g. the app and the server, each
+  `<context>-po-<area>-g<N>`; a po with no area is the team's only po), and any number of comp members, one per area
   (`<context>-comp-<area>-g<N>`, e.g. `ghostty-comp-win-g1`; before 2026-11-23 the area came first: `freerdp-audio-comp-g1`), plus dbg, edu or rev as needed. **No
   main comp**: coordination stays with the RM and the PO. On the card a member is keyed by its
   **lineage**, its name without `-g<N>` (`freerdp-audio-comp`), unique across every team; its role
@@ -73,9 +74,8 @@ company; save them and support them."
   script, not the run.
 - **Reviewing:** one line on every review checklist: *a new model call at run time: why can't a
   script do it?*
-- First applied: the personal assistant (`assistant/`, 48e2ab1). The world watch now reads free
-  feeds and price lines by rules, at $0 a run. The scheduled brief is numbers only, and the
-  model answers only the owner's asks.
+- First applied: a personal program's daily watch now reads free feeds by rules, at $0 a run;
+  its scheduled brief is numbers only, and the model answers only the owner's asks.
 
 ## Generations
 
@@ -97,6 +97,45 @@ mistake, its status line shows a high `ctx`); the RM watches its members and pro
 because a successor needs his go to start and a retiree his ok to close. **Where to read the age:**
 Claude Code's status line shows `ctx N% of <window>` at the bottom of each session's pane (the
 template's statusline.sh); the RM reads a member's with `pys capture <wid>` (the line with `ctx`).
+
+**"Start" or "resume": one word for the owner, the right start point** (the owner, 2026-12-03, typed in the
+RM's window, then confirmed in the chief's: "talk with chief, I want to add rules about the meaning of start or
+resume … resume if young or start if it's hand over or too old, when start for too old, write /update book from
+local but not raw token"; "for user view start/resume be the same meaning, which mean the right start point, no
+different on his word"). He never has to pick between the two; the RM or the chief picks, the same way:
+
+| The member | Do | How |
+|---|---|---|
+| Young: not handed over, `ctx` < 50% of its window and < 5 compactions, no aging signs | **Resume** the same session, same name | `claude --resume <session-id> --name <name>`, plus a short brief of what changed since |
+| Handed over (its book has a handover chapter) | **Start** `g<N+1>` | a brief that points at the book |
+| Too old: `ctx` ≥ 50% or ≥ 5 compactions, or it forgets decisions / repeats a fixed mistake | **Start** `g<N+1>` from its book | if it still runs, it writes or updates its book first, from its own live knowledge and the local files (warm, cheap); if it has stopped, it is **not** woken for that (a cold start reloads its whole context with no cache: the costliest start, the owner, 2026-12-03), and the successor starts from the book as it is plus the local files (git log, briefs, notes, results) |
+
+**Write the book warm** (the owner, 2026-12-03: "when you start and resume old to write book first? that will be a
+cold start, which need more resource"): every member keeps its book current anyway, and writes its handover chapter
+while it still runs, at the moment the RM or it sees it aging. Never resume a stopped, too-old session just to write.
+
+**Keeping books saved, by script** (the owner, 2026-12-03: "the session may forgot to write, so chief help to notify
+them auto save, and it should write when exit, and if crash … a script help to pick … from the last save part, to
+write some, and to make the new member to adjust it"):
+
+- **Reminders:** `buddy team books --due` lists each live member whose book is more than 3 h behind its work, or
+  whose ctx is ≥ 40 % or whose compactions are ≥ 4 (just before the too-old line). The RM runs it and tells each
+  of its members due one line: save your book. The chief's rounds run it too and, since the chief talks only to a
+  team's PO or RM, tell the RM which of its members are due (and a due PO or RM itself).
+- **After a compaction:** the `book-hook` (Claude Code's SessionStart, matcher `compact`; `buddy team book-hook
+  install`) tells a member's session to write its book before going on: a year has passed.
+- **On exit:** a member writes its book before `/exit`; the RM or the chief closes a member only when `books` shows
+  its book newer than its last work.
+- **After a crash** (or a stop without a book): `buddy team book-tail <name>` reads the old transcript by script (no
+  model) from the book's last save to the end, and writes a short draft in `~/.cache/rm/briefs/<date>-<name>-tail.vN.md`:
+  the owner's words, commits, pushes and releases, files written, messages sent, compaction summaries, the last words.
+  The successor reads that draft (a few hundred lines at most), checks it against the files, and corrects the book.
+
+The successor learns from the book and the files, **never by reading the old session's raw transcript**
+(the owner: "from local but not raw token"): a transcript is the noise the generation change leaves behind,
+and reading it costs as many tokens as the old age it replaces. Age comes from `pys-agents --json`
+(`context_tokens`, `compactions`) or the status line. Say which one you chose and why in one line ("resumed
+freerdp-po-g6: 258k, 2 compactions, young").
 
 Names show the generation: `<context>-<role>[-<area>]-g<N>` (e.g. `xrdp-comp-g2`, `ghostty-comp-win-g1`). The RM ages and hands over the same
 way; its book is the kit's project memory.

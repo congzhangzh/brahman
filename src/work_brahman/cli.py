@@ -534,7 +534,7 @@ def main() -> int:
                         "and refuses anything but one verb and one space")
     auth = sub.add_parser("auth", help="the owner's key slots, like ZFS / LUKS key slots: one secret per device or "
                                        "browser, each the login for the workbench, the event stream, the terminal, "
-                                       "the Browser and the assistant (webauth.py; ~/.config/brahman/owner.d)")
+                                       "the Browser and other local pages (webauth.py; ~/.config/brahman/owner.d)")
     asub = auth.add_subparsers(dest="action", required=True)
     t = asub.add_parser("new", help="a new secret in a slot, printed once (only its SHA-256 is kept)")
     how = t.add_mutually_exclusive_group(required=True)
@@ -639,6 +639,10 @@ def main() -> int:
     ask = sub.add_parser("ask", help="ask your chats a question with buttons; the first answer wins")
     ask.add_argument("question")
     ask.add_argument("options", nargs="+", metavar="KEY=LABEL")
+    t = sub.add_parser("notify", help="one notice from another program on this machine, posted like any post: "
+                       "the event stream, web push, the iPhone app, the web chat and the chat apps, each as [notify] says")
+    t.add_argument("title", help="its first line, e.g. '📈 GOOGL: buy signal'")
+    t.add_argument("--body", default="", help="the text under it (markdown); the title alone when empty")
     sub.add_parser("bitable", help="sync runs, asks, PRs, threads to the Lark Base now; print its link")
     stories = sub.add_parser("stories", help="every upstream MR story, and whose turn it is")
     stories.add_argument("--json", action="store_true")
@@ -726,7 +730,7 @@ def main() -> int:
     t.add_argument("team")
     t.add_argument("name", help="the session carrying it (claude --name)")
     t.add_argument("--role", default="comp", choices=[k for k in teams.KINDS if k != "rel"],
-                   help="one po per team; any number of comp, rev, dbg, edu (a comp per area)")
+                   help="a po per area (one with no area is the team's only po); any number of comp, rev, dbg, edu (a comp per area)")
     for t in (msub.choices["new"], msub.choices["join"]):
         t.add_argument("--area", default="", help="what it owns, in a few words (a comp's area)")
         t.add_argument("--project", default="", help="its repository (its book is in that project's memory)")
@@ -768,6 +772,16 @@ def main() -> int:
     t.add_argument("team")
     t.add_argument("value", nargs="?", choices=["on", "off"], help="none: show it")
     msub.add_parser("doc", help="print TEAM.md: the team rule's detail (roles, books, generations, the card)")
+    t = msub.add_parser("books", help="every live member's book against its work, ctx and years (books.py); "
+                                      "--due: only those to save now")
+    t.add_argument("--due", action="store_true")
+    t = msub.add_parser("book-tail", help="after a crash: the transcript after the book's last save, as a short "
+                                          "draft in ~/.cache/rm/briefs/ for the successor (no model)")
+    t.add_argument("name", help="the member's session name, e.g. freerdp-po-g6")
+    t = msub.add_parser("book-hook", help="Claude Code's SessionStart hook (matcher compact): remind a member to "
+                                          "write its book; install|uninstall it in ~/.claude/settings.json")
+    t.add_argument("what", nargs="?", choices=["install", "uninstall"])
+    t.add_argument("--settings", default=str(Path.home() / ".claude" / "settings.json"))
     t = msub.add_parser("setup", help="install the team rule (names, window titles, generations): "
                                       "~/.claude/rules/brahman-team.md, and a managed block in "
                                       "~/.codex/AGENTS.md unless a generator copies the rules file there")
@@ -941,6 +955,22 @@ def main() -> int:
         return team_setup.run(agents, dry_run=args.dry_run, uninstall=args.uninstall)
     if args.cmd == "team" and args.action in ("private", "demo"):  # the team file only: no chat calls
         return _story_private(state, "team", args.team, args.value, args.action)
+    if args.cmd == "team" and args.action in ("books", "book-tail", "book-hook"):  # books.py: no chat calls
+        from . import books
+        if args.action == "books":
+            print(books.show(state, due_only=args.due))
+        elif args.action == "book-tail":
+            print(books.write_tail(state, args.name))
+        elif args.what:
+            print(books.install(Path(args.settings).expanduser(), remove=args.what == "uninstall"))
+        else:  # the hook itself: never break the session over it
+            try:
+                out = books.hook(json.loads(sys.stdin.read() or "{}"))
+            except Exception:  # noqa: BLE001
+                out = ""
+            if out:
+                print(out)
+        return 0
     if args.cmd == "team" and args.action in ("show", "check", "list"):  # the team files only: no chat calls
         if args.action == "list":
             print(teams.board(state))
@@ -1155,6 +1185,13 @@ def main() -> int:
                         options=options)
         print(f"ask {a['id']} posted to {', '.join(a['copies']) or 'no chat'}")
         return 0 if a["copies"] else 1
+
+    if args.cmd == "notify":  # another local program's notice (#605): a post, so [notify] rules
+        why: dict = {}
+        posted = post_all(channels, linked.of(home), args.body or args.title, title=args.title, why=why)
+        print("handed to " + (", ".join(c for c, ok in posted.items() if ok) or "no chat")
+              + "".join(f"; {c}: {w}" for c, w in why.items()))
+        return 0 if outcome(posted, why) != "failed" else 1
 
     if args.cmd == "duty":
         return run_duty(duties, args.name, channels, state, linked, args.act)

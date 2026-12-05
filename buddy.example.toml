@@ -88,6 +88,15 @@ schedule = "0 9 * * 1-5"      # cron (min hour day month weekday) or "every 10m"
 [web]
 port = 8787
 
+# Your own spaces for the shell's quick start (`buddy setup --remote`, `buddy doctor`), beside the
+# four built in (work, desktop, terminal, browser): another program's own web page on this machine.
+# One table per space, its name a short lowercase word; install is optional, an argument list (no shell).
+# [spaces.notes]
+# title = "my notes"
+# units = ["notes-web.service"]
+# port = 8800
+# install = ["bash", "/abs/path/to/install-units.sh"]
+
 # A Lark/Feishu Base as a workbench: runs, asks, PRs, threads and workflows as tables,
 # for Lark's charts and dashboards. One way, buddy -> Base, every minute. The buddy creates
 # the Base and shares it with share_with (your open_id, ou_...). Needs the app scopes

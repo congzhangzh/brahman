@@ -5,6 +5,36 @@ once, at the first start of a new version (following `[notify]`).
 
 ## Unreleased
 
+## 20261205.1
+
+- **Your own extra spaces.** Spaces beyond the shell's four (the workbench, Remote Desktop, the Terminal, the
+  Browser's proxy) are yours to describe: a `[spaces.<name>]` table in your `buddy.toml` (its title, units, port
+  and, optionally, its installer as an argument list; see `buddy.example.toml`). `buddy setup --remote` and
+  `buddy doctor` use them; an entry that isn't right is left out and `buddy doctor` says why. The buddy itself no
+  longer carries another program's services or port.
+- **`buddy notify "<title>" --body …`**: any program on this machine hands the buddy one notice, and it goes out like
+  any post: the event stream, web push, the Brahman app on the iPhone (the title only), the web chat and the chat
+  apps, each as `[notify]` says (off holds it back).
+- **`buddy doctor` in a second, not half a minute**: it read one small file (the thread replies Lark or Feishu
+  refused) through the module that loads Lark's SDK, about 11,000 modules: most of its time, and minutes on Windows
+  under Wine on a busy machine. That file now lives beside the lazy channel, which never loads the SDK; a test keeps
+  `doctor --offline` from loading it again.
+- **Books kept saved by script**: `buddy team books --due` lists the members whose book is behind their work;
+  `buddy team book-tail <name>` drafts what a crashed member's book is missing, for its successor to correct;
+  `buddy team book-hook` reminds a member after each compaction (a Claude Code SessionStart hook), and reminders reach
+  members through their team's RM. A book saved since the member's last work counts as current: no nagging right
+  after a save.
+- **The team rule grows** (the rules file `buddy setup` installs):
+  - plain tables for the owner, one per role: the PO's product table and the RM's release table, joined on the
+    release; every open row says what blocks it, for how long, and how far it is; rows waiting on the owner first;
+  - a product owner per product area, like the comps (`buddy team join KIT NAME --role po --area A`): a second po
+    with the same area, or with no area, is refused; a po with no area is the team's only po, so give it its area
+    first (`buddy team set NAME --area A`). The rel stays one per team;
+  - "start" and "resume" are one word for the owner, and the RM or the chief picks the right start point; a book is
+    written while its member still runs;
+  - other machines over the owner's private mesh: `ssh -n -o BatchMode=yes`, iterate there before a CI round, keep a
+    second path open when changing the mesh itself; the machines stay in the owner's own `brahman-team.local.md`.
+
 ## 20261129.1
 
 - **Parallel steps in a short story, the fan-out** (the owner, 2026-11-27: "parallel work like porting to
@@ -84,12 +114,12 @@ once, at the first start of a new version (following `[notify]`).
 
 - **Each paired device has its own secret** beside the owner secret (the owner, 2026-11-25: one setup per
   device). A device makes its secret at its setup and leaves only its SHA-256 in
-  `~/.config/brahman/owner.d/<device>.sha256`. The workbench and the assistant accept the owner secret or any
+  `~/.config/brahman/owner.d/<device>.sha256`. The workbench and other local pages accept the owner secret or any
   device's, compared in constant time; deleting a device's file logs out that device and no other. A file
   that isn't one hex line, or a link, opens nothing. `buddy doctor` counts the devices and names a bad file.
 
-- **The login forms name the owner secret**: while `owner.secret` is set up, the workbench's and the
-  assistant's login forms ask for the owner secret, no longer a "web token" (without it, as before). A login
+- **The login forms name the owner secret**: while `owner.secret` is set up, the workbench's and other
+  local pages' login forms ask for the owner secret, no longer a "web token" (without it, as before). A login
   from the shell's own port gets in too.
 
 - **The quick start's fix step: `buddy setup --remote <verb> [<space>]`** (the owner, 2026-11-24, his choice A;
@@ -150,9 +180,9 @@ buddy doctor
   workbench's cookie, login page and ?token=, Bearer, the event stream) and is loopback only ([web] hosts
   not honoured); BUDDY_WEB_TOKEN and device tokens still work after it. The hash is never a credential;
   the cookie is an HMAC of it under a random key in the state, so the file alone logs nobody in. `buddy
-  doctor`: "auth: owner secret …: one secret for web, events, terminal, Browser, assistant", the old
-  secrets still set, and `buddy auth new --force` for a leaked one. The assistant reads the same file
-  itself and checks it first too. Without the file, everything is as before.
+  doctor`: "auth: owner secret …: one secret for web, events, terminal, Browser and other local pages", the old
+  secrets still set, and `buddy auth new --force` for a leaked one. Another local program may read the
+  same file itself and check it first too. Without the file, everything is as before.
 
 - **A private story never shows itself in a notification** (the PO, 2026-11-21, on the owner's "check the
   private stories in notifications"): the event stream (GET /api/events, what device tokens and the
@@ -168,8 +198,8 @@ buddy doctor
   `buddy.toml` in the current folder (a checkout's) is no longer read, nor `~/.config/work_brahman/`;
   `-c PATH` names another (its `buddy.env` beside it), and the scripts take `BUDDY_TOML`. `buddy doctor`
   names both files and says `chmod 600` for a looser secrets file. `.env.example` is now
-  `buddy.env.example`. The sandboxed agents' view hides the whole folder. The assistant reads
-  `$XDG_CONFIG_HOME/brahman/assistant.toml` (was `personal_assistant/`), its own file only.
+  `buddy.env.example`. The sandboxed agents' view hides the whole folder. Other programs keep
+  their own files in the same folder, each reading only its own.
 
 - **`buddy-team merge DUP NAME`** (the RDP RM, 2026-11-20: the conversion left shadow on the card twice,
   and once the duplicate `freerdp-shadow-comp-g4` was retired the real record couldn't take that name):

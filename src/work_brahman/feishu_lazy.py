@@ -5,9 +5,43 @@ paid by every `buddy-short` command, mark and tool hook, since cli built the cha
 of them never talk to Lark: with [notify] off for Lark and Feishu (the default) a card is kept back
 before any call. So the channel answers what needs no SDK itself (name, prefix, owns) and builds
 the real Feishu (feishu.py) on the first attribute that needs it.
+
+The file of refused thread replies lives here too, for the same reason: `buddy doctor` reads it, and
+importing it from feishu.py loaded the whole SDK for one small JSON file (2026-12-05: 17 of doctor
+--offline's 18 s here; 181 s under Wine at a load of 18, over the Wine test's 120 s).
 """
 
 from __future__ import annotations
+
+import json
+
+
+def _threads_file():
+    from pathlib import Path
+    import os
+    return Path(os.environ.get("XDG_STATE_HOME", "~/.local/state")).expanduser() / "work_brahman" / "threads.json"
+
+
+def threads_refused(app_id: str, name: str, code) -> None:
+    """Keep that this app's thread replies were refused, and with which code (doctor reads it)."""
+    import time
+    f = _threads_file()
+    try:
+        data = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if app_id in data:
+        return
+    data[app_id] = {"app": name, "code": code, "at": time.strftime("%Y-%m-%d %H:%M")}
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(data, indent=1), encoding="utf-8")
+
+
+def threads_refusals() -> dict:
+    try:
+        return json.loads(_threads_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
 
 
 class LazyFeishu:

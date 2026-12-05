@@ -7,9 +7,11 @@
     buddy setup --remote restart SPACE      `systemctl --user restart` (one space, named: never all)
     buddy setup --remote line               the key line it is meant for, to copy (never added here)
 
-The spaces are the shell's (shell/web/spaces.js SPACE_INFO; test_remote_setup keeps the two equal):
-work (the workbench), personal (the assistant), desktop (Remote Desktop), terminal (the Terminal and
-its login front), browser (the Browser's proxy). SPACE defaults to all of them, except for restart.
+The spaces built in are the shell's (shell/web/spaces.js SPACE_INFO; test_remote_setup keeps them
+equal): work (the workbench), desktop (Remote Desktop), terminal (the Terminal and its login front),
+browser (the Browser's proxy). Any other space (another program's own web page that the shell shows)
+is the owner's own, never built in: a `[spaces.<name>]` table in buddy.toml gives its title, units,
+port and, optionally, its installer (see `spaces`). SPACE defaults to all of them, except for restart.
 
 Under a forced command (`restrict,command="<abs>/buddy setup --remote" <key>`) sshd puts what the
 client asked for in $SSH_ORIGINAL_COMMAND: it is split on white space and must be exactly a verb and
@@ -25,31 +27,84 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
 import sys
 from pathlib import Path
 
-# The shell's SPACE_INFO, its units and default ports (test_remote_setup reads spaces.js to compare)
+# The spaces built in, the shell's SPACE_INFO: units and default ports (test_remote_setup compares them)
 SPACES = {
     "work": {"title": "the workbench", "units": ["buddy.service"], "port": 8787},
-    "personal": {"title": "the assistant", "units": ["assistant-web.service", "assistant-run.service"], "port": 8791},
     "desktop": {"title": "Remote Desktop", "units": ["rdp-wasm.service"], "port": 3397},
     "terminal": {"title": "the Terminal", "units": ["brahman-terminal.service"], "port": 7681},
     "browser": {"title": "the Browser's proxy", "units": ["brahman-socks.service"], "port": 1080},
 }
 VERBS = ("check", "install", "start", "restart", "line")
+NAME = re.compile(r"[a-z][a-z0-9-]{0,23}\Z")  # an owner's space: a short lowercase word
+UNIT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,79}\.service\Z")  # never a leading -: an option
 PREFIX = ("buddy", "setup", "--remote")
 REPO = Path(__file__).resolve().parents[3]  # brahman/src/work_brahman/remote_setup.py → the checkout
+
+
+def spaces(cfg: dict | None) -> tuple[dict, list[tuple[str, str]]]:
+    """The spaces built in, then the owner's own from buddy.toml, and the owner's entries left out (name, why):
+
+        [spaces.<name>]                       # a short lowercase word, not a built-in space's
+        title = "my notes"                    # what the check calls it
+        units = ["notes-web.service"]         # its systemd user units
+        port = 8800                           # where it listens on 127.0.0.1
+        install = ["bash", "/abs/path/install-units.sh"]   # optional: its own installer, an argument list
+
+    An entry that isn't exactly that is left out (and named by the doctor), so a typo never runs anything."""
+    out = {name: dict(s) for name, s in SPACES.items()}
+    bad = []
+    own = (cfg or {}).get("spaces")
+    if own is None:
+        return out, bad
+    if not isinstance(own, dict):
+        return out, [("spaces", "not a table of [spaces.<name>]")]
+    for name, s in own.items():
+        why = _wrong(name, s)
+        if why:
+            bad.append((str(name), why))
+        else:
+            out[name] = {"title": s["title"], "units": list(s["units"]), "port": s["port"]} | (
+                {"install": list(s["install"])} if "install" in s else {})
+    return out, bad
+
+
+def _wrong(name, s) -> str:
+    """Why an owner's [spaces.<name>] entry can't be used ("" when it can)."""
+    keys = {"title", "units", "port", "install"}
+    if name in SPACES:
+        return "a built-in space's name"
+    if not NAME.match(str(name)):
+        return "the name is not a short lowercase word"
+    if not isinstance(s, dict):
+        return "not a table"
+    if set(s) - keys:
+        return "unknown keys: " + ", ".join(sorted(set(s) - keys))
+    if not isinstance(s.get("title"), str) or not s["title"].strip() or "\n" in s["title"]:
+        return "title: one line of text"
+    units = s.get("units")
+    if not isinstance(units, list) or not units or not all(isinstance(u, str) and UNIT.match(u) for u in units):
+        return "units: a list of unit names ending in .service"
+    if type(s.get("port")) is not int or not 0 < s["port"] < 65536:
+        return "port: a number 1-65535"
+    cmd = s.get("install", ["-"])
+    if not isinstance(cmd, list) or not cmd or not all(isinstance(w, str) and w for w in cmd):
+        return "install: a list of words (an argument list, no shell)"
+    return ""
 
 
 class Refused(ValueError):
     """A request that is not one verb and at most one space: nothing runs."""
 
 
-def parse(words: list[str]) -> tuple[str, str]:
-    """(verb, space or "") from the words asked for; Refused for anything else."""
+def parse(words: list[str], known=SPACES) -> tuple[str, str]:
+    """(verb, space or "") from the words asked for, a space one of `known`; Refused for anything else."""
     if tuple(words[:3]) == PREFIX:
         words = words[3:]
     if not words:
@@ -59,24 +114,24 @@ def parse(words: list[str]) -> tuple[str, str]:
     verb, space = words[0], (words[1] if len(words) == 2 else "")
     if verb not in VERBS:
         raise Refused(f"unknown verb: one of {', '.join(VERBS)}")
-    if space and space not in SPACES:
-        raise Refused(f"unknown space: one of {', '.join(SPACES)}")
+    if space and space not in known:
+        raise Refused(f"unknown space: one of {', '.join(known)}")
     if verb == "restart" and not space:
-        raise Refused(f"restart needs one space: {', '.join(SPACES)}")
+        raise Refused(f"restart needs one space: {', '.join(known)}")
     if verb == "line" and space:
         raise Refused("line takes no space")
     return verb, space
 
 
-def request(argv: list[str], env) -> tuple[str, str]:
+def request(argv: list[str], env, known=SPACES) -> tuple[str, str]:
     """The request: $SSH_ORIGINAL_COMMAND under a forced command, else the arguments. Under a forced
     command that names a verb itself (a key pinned to `check`), the client may only ask for that."""
-    pinned = parse(argv) if argv else None
+    pinned = parse(argv, known) if argv else None
     if "SSH_ORIGINAL_COMMAND" in env:
         asked = env["SSH_ORIGINAL_COMMAND"].split()
         if not asked and pinned:
             return pinned
-        got = parse(asked)
+        got = parse(asked, known)
         if pinned and got != pinned:
             raise Refused("this key is pinned to another request")
         return got
@@ -110,7 +165,8 @@ class Server:
                  repo: Path = REPO):
         self.run, self.listening, self.repo = run, listening, repo
         self.home = home or Path.home()
-        self.ports = {name: s["port"] for name, s in SPACES.items()}
+        self.spaces, self.bad = spaces(cfg)
+        self.ports = {name: s["port"] for name, s in self.spaces.items()}
         port = ((cfg or {}).get("web") or {}).get("port")
         if isinstance(port, int):
             self.ports["work"] = port  # the buddy's own [web] port
@@ -127,7 +183,7 @@ class Server:
                 "systemd": True}
 
     def check(self, space: str) -> dict:
-        s = SPACES[space]
+        s = self.spaces[space]
         units = [self.unit(u) for u in s["units"]]
         port = self.ports[space]
         up = self.listening(port)
@@ -150,9 +206,8 @@ class Server:
         """The checkout's own installer for a space (None: not here, or not the buddy's to install)."""
         if space == "work":
             return [[sys.executable, "-m", "work_brahman", "service", "install"]]
-        if space == "personal":
-            script = self.repo / "assistant" / "deploy" / "install-units.sh"
-            return [["bash", str(script)]] if script.is_file() else None
+        if "install" in self.spaces[space]:  # the owner's own space: its installer from buddy.toml
+            return [self.spaces[space]["install"]]
         if space in ("terminal", "browser"):
             name = "brahman-terminal" if space == "terminal" else "brahman-socks"
             script = self.repo / "shell" / ("terminal" if space == "terminal" else "browser") / name
@@ -175,7 +230,8 @@ class Server:
             if steps is None:
                 return before | {"did": [], "ok": False, "fix": (
                     "installed by the RDP kit, not by the buddy: its own install" if space == "desktop"
-                    else "its installer isn't in this checkout: install it where the project is")}
+                    else "its installer isn't in this checkout: install it where the project is" if space in SPACES
+                    else f"no install in its [spaces.{space}] in buddy.toml: install it by hand, or add one")}
             for cmd in steps:
                 code, _ = self.run(cmd, 120)
                 did.append({"step": "install", "ok": code == 0})
@@ -212,7 +268,7 @@ class Server:
         missing = [u["unit"] for u in before["units"] if not u["installed"]]
         if missing:
             return before | {"did": [], "ok": False}
-        code, _ = self.run(["systemctl", "--user", "restart", *SPACES[space]["units"]], 90)
+        code, _ = self.run(["systemctl", "--user", "restart", *self.spaces[space]["units"]], 90)
         after = self.check(space)
         return after | {"did": [{"step": "restart", "ok": code == 0}],
                         "ok": code == 0 and all(u["active"] == "active" for u in after["units"])}
@@ -235,16 +291,16 @@ def _out(doc: dict) -> None:
 
 
 def main(argv: list[str], env=os.environ, cfg: dict | None = None, server: Server | None = None) -> int:
+    srv = server or Server(cfg)  # only reads the config: nothing runs before the request is parsed
     try:
-        verb, space = request(argv, env)
+        verb, space = request(argv, env, srv.spaces)
     except Refused as e:
         _out({"verb": None, "space": None, "ok": False, "refused": str(e), "rows": []})
         return 2
     if verb == "line":
         sys.stdout.buffer.write((line(env) + "\n").encode("utf-8"))
         return 0
-    srv = server or Server(cfg)
-    rows = [getattr(srv, verb)(name) for name in ([space] if space else list(SPACES))]
+    rows = [getattr(srv, verb)(name) for name in ([space] if space else list(srv.spaces))]
     ok = all(r["ok"] for r in rows)
     _out({"verb": verb, "space": space or None, "ok": ok, "rows": rows})
     return 0 if ok else 1
@@ -252,10 +308,12 @@ def main(argv: list[str], env=os.environ, cfg: dict | None = None, server: Serve
 
 def doctor_rows(cfg: dict | None = None, server: Server | None = None) -> list[tuple]:
     """For buddy doctor: one row per space, ⚠️ when it isn't running (a stopped space never stops the
-    buddy, so never ❌), with its fix; the JSON form carries the whole check."""
+    buddy, so never ❌), with its fix; the JSON form carries the whole check. An owner's [spaces.<name>]
+    entry that was left out gets a ⚠️ row saying why."""
     srv = server or Server(cfg)
-    rows = []
-    for name in SPACES:
+    rows = [(None, f"space · [spaces.{name}] in buddy.toml left out: {why}", "fix it or remove it")
+            for name, why in srv.bad]
+    for name in srv.spaces:
         c = srv.check(name)
         state = ("running, port %d" % c["port"]) if c["ok"] else ", ".join(
             f"{u['unit']} {u['active'] if u['installed'] else 'not installed'}" for u in c["units"]) + (

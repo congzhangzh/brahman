@@ -1,5 +1,5 @@
 """What a step changed outside its session, and whether that can be taken back (specs/views.md, phase 3;
-Boss Cong, 2026-11-16: "Views phase 3"). Rules on the command's program and subcommand, by script, $0:
+the owner, 2026-11-16: "Views phase 3"). Rules on the command's program and subcommand, by script, $0:
 names only (`git push`, `gh release create`), never arguments.
 
 Each rule: a regex on one shell segment ("git push origin main"), the effect's kind, and `reversible`.

@@ -1,4 +1,4 @@
-"""Another buddy on the same Feishu or Lark bot (the PO, 2026-11-19; Boss Cong: "detect them and give a
+"""Another buddy on the same Feishu or Lark bot (the PO, 2026-11-19; the owner: "detect them and give a
 meaningful message"). Two buddies on one app both hold its long connection, and Feishu gives each
 message to only one of them, at random: half the answers come from the other one (an old version's
 errors, "Not paired" from its own list). Feishu can't list the clients of an app, so a buddy looks for

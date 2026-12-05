@@ -14,7 +14,7 @@ Roles" and claude_md/global/team.md).
 |---|---|
 | team | one per kit, named after it: a roster of roles, each with its kind |
 | role | a long-lived duty, carried by one live generation at a time; one file, one history, even when several teams name it |
-| kind | `rm` (release manager, exactly one per team) · `po` (product owner, at most one, may serve several teams) · `member` (one area) |
+| kind | `rm` (release manager, exactly one per team) · `po` (product owner, one per area: one with no area is the team's only po; may serve several teams) · `member` (one area) |
 | generation | the session carrying the role (`claude --name`): `server-a1` (g1) → `server-g2` |
 | book | `role-<role>.md` in the role's project memory (`--book` names another file) |
 | age | years (compactions, from the transcript) and ctx now (the status line) |
@@ -24,7 +24,7 @@ Roles" and claude_md/global/team.md).
 | # | Stage | Leads | Executes | Where | Done when |
 |---|---|---|---|---|---|
 | 1 | **New**: a kit's team and its RM | RM | `buddy-team new KIT --rel NAME [--area --project --book]` | chat: a new card | the card is in the owner's chats |
-| 2 | **Join**: a member joins (after the owner's go to start it), keyed by its lineage (NAME without `-g<N>`) | RM | `buddy-team join KIT NAME --role po\|comp\|rev\|dbg\|edu --area AREA …` (one po per team, a comp per area); a member another team has: its live NAME | the card(s) | its row shows |
+| 2 | **Join**: a member joins (after the owner's go to start it), keyed by its lineage (NAME without `-g<N>`) | RM | `buddy-team join KIT NAME --role po\|comp\|rev\|dbg\|edu --area AREA …` (a po per area, a comp per area); a member another team has: its live NAME | the card(s) | its row shows |
 | 3 | **Look**: the card follows what it observes | `buddy serve` | every 60 s: sessions, pys windows, ctx, years, books, running short stories | the card, only when the banded facts change | — |
 | 4 | **Reply**: the owner asks the RM something | the owner | 💬 Reply under the card, quoting it, or `/team KIT <text>` | the RM's window gets one fixed line | `buddy-team check KIT` prints it once |
 | 5 | **Hand over**: a generation is old (the owner decides) | RM | `buddy-team handover OLD NEW`: the same for an RM or a PO; `rename OLD NEW` keeps the generation; `set NAME --role --area` corrects | every card naming the member: the new row, the line `OLD (gN) → NEW · book …` | — |
@@ -47,7 +47,7 @@ Roles" and claude_md/global/team.md).
   the last edit.
 - **A name is never reused**, and a generation's name never changes: resuming after a crash
   is the same generation. A session gone shows `gone`, a fact, not a retirement.
-- **One `rm` per team, at most one `po`**; an RM's role is handed over, never retired or left.
+- **One `rm` per team, a `po` per area** (one with no area is the team's only po); an RM's role is handed over, never retired or left.
 - Code only, no tokens.
 
 ## Where it lives

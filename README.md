@@ -84,7 +84,7 @@ chats. From a checkout, `scripts/buddy` runs that checkout's `buddy` from any di
 
 The config is `~/.config/brahman/buddy.toml` (every setting: `buddy.example.toml`), the
 secrets `~/.config/brahman/buddy.env` (chmod 600), in one folder (`$XDG_CONFIG_HOME/brahman/`, 0700)
-beside the other parts' own files (`effects.json`, `peers.toml`, the assistant's `assistant.toml`);
+beside the other parts' own files (`effects.json`, `peers.toml`, another program's own config file);
 each part reads only its own file. `buddy doctor` names them and warns when the secrets file
 isn't 0600; `-c PATH` runs a buddy from another config (its `buddy.env` beside it). Parts whose tool is missing stay off:
 duties need `gh`, long stories need `screen` or `codex`. Any of Telegram, Lark (international)

@@ -11,7 +11,8 @@ and retire, and the team goes on.
 
 A member is keyed by its **lineage**, its name without `-g<N>` (`app-comp-audio`), unique across
 every team; its generations hang under it. Its role (rel, po, comp, rev, dbg, edu) and area are
-fields: one rel and one po per team, any number of the others, a comp per area (the PO, 2026-11-20).
+fields: one rel per team, a po per area (a po with no area is the team's only po; the owner, 2026-12-04:
+"keep both POs"), any number of the others, a comp per area (the PO, 2026-11-20).
 Only what can't be observed is kept, written by `buddy team` alone (the RM runs it): a file per
 member (members/<lineage>.json: role, area, book, generations, so a member on two teams has one
 history) and one per team (<team>.json: its roster, its card, the owner's replies). Everything else
@@ -42,7 +43,8 @@ from .channel import Channel
 from .text import t
 
 KINDS = ("rel", "po", "comp", "rev", "dbg", "edu")  # the card's order (the PO, 2026-11-20)
-ONE_PER_TEAM = ("rel", "po")  # any number of the others: a comp per area
+ONE_PER_TEAM = ("rel",)  # any number of the others: a comp per area
+ONE_PER_AREA = ("po",)  # one per area, and one with no area is the team's only one
 ORDER = {k: i for i, k in enumerate(KINDS)}
 AGE_WARN = 60  # % ctx: the owner's threshold (2026-11-07); years are shown, never flagged
 LOOK_EVERY = 60  # seconds between looks in `buddy serve`
@@ -276,11 +278,23 @@ def _carried(state: Path, name: str) -> dict:
     return r
 
 
-def _one_per_team(state: Path, tm: dict, role_: str, key: str) -> None:
-    if role_ in ONE_PER_TEAM:
-        for _, r in roster(state, tm):
-            if r["lineage"] != key and r.get("role") == role_:
-                raise ValueError(f"team {tm['team']} has its {role_} already ({_who_r(r)}): one per team")
+def _one_per_team(state: Path, tm: dict, role_: str, key: str, area: str = "") -> None:
+    """One rel per team; a po per area, `area` being the member's own once it is on the team."""
+    for _, r in roster(state, tm):
+        if r["lineage"] == key or r.get("role") != role_:
+            continue
+        if role_ in ONE_PER_TEAM:
+            raise ValueError(f"team {tm['team']} has its {role_} already ({_who_r(r)}): one per team")
+        if role_ in ONE_PER_AREA:
+            other = r.get("area", "")
+            if not area:
+                raise ValueError(f"team {tm['team']} has its {role_} already ({_who_r(r)}): a second {role_} "
+                                 f"needs its own area (--area A)")
+            if not other:
+                raise ValueError(f"team {tm['team']} has its {role_} with no area ({_who_r(r)}): give it its area "
+                                 f"first (buddy team set {_who_r(r)} --area A), then one {role_} per area")
+            if other == area:
+                raise ValueError(f"team {tm['team']} has its {role_} for {area} already ({_who_r(r)}): one per area")
 
 
 def _event(team: dict, text: str, **keys) -> None:
@@ -307,7 +321,7 @@ def join(state: Path, channels: list[Channel], team: str, name: str, *, role: st
          project: str = "", book: str = "", opts: dict | None = None) -> dict:
     """A member joins the team: the session `name` carries it. A new lineage starts at its first
     generation; a retired one gets its next; one carried now by `name` on another team is the same
-    member there too. One rel and one po per team, any number of the others (a comp per area)."""
+    member there too. One rel per team, a po per area, any number of the others (a comp per area)."""
     with _locked(state):
         tm = _team(state, team)
         _enrol(state, tm, name, role, area, project, book)
@@ -348,7 +362,7 @@ def _enrol(state: Path, tm: dict, name: str, role_: str, area: str, project: str
     key = r["lineage"]
     if any(x["member"] == key for x in tm["roster"]):
         raise ValueError(f"{name} is on team {tm['team']} already")
-    _one_per_team(state, tm, role_, key)
+    _one_per_team(state, tm, role_, key, area or r.get("area", ""))
     for k, v in (("area", area), ("project", project), ("book", book)):
         if v:
             r[k] = v
@@ -474,7 +488,7 @@ def merge(state: Path, channels: list[Channel], dup: str, into: str, *, opts: di
 def set_(state: Path, channels: list[Channel], name: str, *, role: str = "", area: str = "", project: str = "",
          book: str = "", opts: dict | None = None) -> list[dict]:
     """Correct a member's role, area, project or book (a role the conversion guessed, a comp's area);
-    one rel and one po per team still holds. Every team naming it is redrawn."""
+    one rel per team and a po per area still hold. Every team naming it is redrawn."""
     with _locked(state):
         r = _carried(state, name)
         key = r["lineage"]
@@ -483,8 +497,9 @@ def set_(state: Path, channels: list[Channel], name: str, *, role: str = "", are
                 raise ValueError(f"role {role!r}: one of {', '.join(KINDS)}")
             if r.get("role") == "rel" and role != "rel" and (rm := [n for n in teams_of(state, key)]):
                 raise ValueError(f"{name} is the RM of {', '.join(rm)}: a team needs its RM, hand it over")
+        if role or area:  # a po's new area, or a new po: still one per area
             for n in teams_of(state, key):
-                _one_per_team(state, load(state, n), role, key)
+                _one_per_team(state, load(state, n), role or r.get("role", ""), key, area or r.get("area", ""))
         for k, v in (("role", role), ("area", area), ("project", project), ("book", book)):
             if v:
                 r[k] = v
