@@ -116,7 +116,8 @@ jobs:
           if [ "$RUNNER_OS" = Linux ] && systemctl --user show -p Version --value > /dev/null 2>&1; then
             u2="$RUNNER_TEMP/unit2"; mkdir -p "$u2"; printf '{"cmd": ["%s", "--help"]}' "$PWD/$b" > "$u2/spec.json"
             # a unit gets no environment of ours: hand it the test's home, never the machine's own
-            systemd-run --user --wait --collect --quiet --setenv=HOME --setenv=XDG_CONFIG_HOME --setenv=XDG_STATE_HOME \
+            # (with values: a bare --setenv=NAME is "Invalid environment block" on Ubuntu 22.04's systemd 249, 20261207.3)
+            systemd-run --user --wait --collect --quiet --setenv=HOME="$HOME" --setenv=XDG_CONFIG_HOME="$XDG_CONFIG_HOME" --setenv=XDG_STATE_HOME="$XDG_STATE_HOME" \
               -p "StandardOutput=file:$u2/out" -- "$PWD/$b" _launch unitexec "$u2"
             grep -q "start here" "$u2/out" && test "$(cat "$u2/rc")" = 0
           fi
