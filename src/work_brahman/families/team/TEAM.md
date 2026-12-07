@@ -34,7 +34,7 @@ other, have professional parts, a stable relationship, and dynamic by release ma
   | `comp` | component developer (the owner, 2026-11-17: "for the role, member is not a good word; I prefer component developer"; "member" stays the word for any long-lived team session) | `shadow-comp-g3` (FreeRDP's shadow server, encoders, sesman, the hosts), `freerdp-web-comp-g9`, `xrdp-comp-g2`, `avm-comp-g1` |
   | `dbg` | tricky debugging across components: the root cause with evidence (A/B, bisect, logs), the fix on its own local branch, handed to the area's owner (never a commit to another member's branch) | `rdp-dbg-g1` |
   | `edu` | teaching: teaches the owner from the real work in the tutor style (diagnose the gap, the why, one check question, the next step), keeps the lessons and the project's book (the chronicle); read-only on code, never in another member's branch. Like the buddy, not bound to one group (the owner, 2026-11-14: "for edu roles it's like the brahman, no need to restrict to the group; sometimes one all-in-one edu is acceptable too"): one project, several or all; the context names the scope, and an all-projects edu's pys window goes in the reserved group `shared` (`pys group shared`; every group's team shows it as "(shared)") | `rdp-edu-g1`, `all-edu-g1` |
-  | `chief` | the owner's chief of staff across every team: one all-projects member, runs only on the owner's word, talks to the teams' POs and RMs, never gives the owner's go (see "The chief" below) | `all-chief-g1` |
+  | `chief` | the owner's chief of staff across every team: one all-projects member, runs only on the owner's word, talks to the teams' POs and RMs; its yes is the owner's go once the owner hands it over (see "The chief" below) | `all-chief-g1` |
 
   Short context words, so `<name> [<job>] <state>` (e.g. `shadow-comp-g3 #331 keys busy`) fits a pys title (~24 characters; when a clear name is longer, the work part shrinks) (the
   team block, "Window titles"). All the area's work goes to its member, whatever the topic.
@@ -153,10 +153,12 @@ by an RM on the owner's go.
 - **It talks only to a team's PO or RM**, never to a member. It reads every team's cards, stories, windows and CI,
   answers their questions with facts and a recommendation, tells two teams when they need the same thing (a machine, a
   release, a person; the order is theirs), and tells an RM which of its members' books are due.
-- **It never gives the owner's go.** A go it relays only queues work; the owner types the go in the doing member's
-  own window. A decision only the owner can make goes on the owner's card, unless a standing go recorded in the
-  team's memory covers it. It never edits code or a product's files, never starts, stops, restarts, merges, pushes or
-  deletes anything, and never runs `buddy-team check` (the owner's replies there are the RM's to read).
+- **The owner may hand it the go.** With the owner's standing word, recorded in the team's memory ("the chief's yes
+  is my yes"), a go the chief gives itself counts as the owner's: a merge, a push, a release, a restart, starting a
+  member. Without that word, a go it relays only queues work, and the owner types the go in the doing member's own
+  window. Either way, these go back to the owner: making anything private public, deleting, security, and anything
+  the chief is unsure of. It never edits code or a product's files itself, and never runs `buddy-team check` (the
+  owner's replies there are the RM's to read).
 - **What waits on the owner comes first**, oldest first, with how long ("waiting on you since 03:18Z, 1 h 11 min"),
   then the rest. Times come from the clock and the card or message that started the wait, never from memory; no fact
   → "since ? (not recorded)". The same as the Blocked on / Going for / Progress columns of the PO's and RM's tables.

@@ -22,14 +22,13 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import threading
 import time
 import uuid
 from datetime import datetime
 from pathlib import Path
 
-from . import portable
+from . import portable, selfstart
 
 log = logging.getLogger(__name__)
 
@@ -42,7 +41,6 @@ def kind_slice(kind: str) -> str:
     whatever SLICE said, so a test run that set its own SLICE still put its units in
     buddy-test.slice, inside the live buddy's slice (2026-11-10)."""
     return f"{SLICE.removesuffix('.slice')}-{kind}.slice"
-LAUNCHER = Path(__file__).with_name("unitexec.py")
 MARGIN = 120  # RuntimeMaxSec past the caller's timeout: an adopted run never runs forever
 POLL = 0.25
 
@@ -129,7 +127,7 @@ def _start(name: str, cmd: list[str], *, input, timeout, kind, tag, cwd, env) ->
     argv = ["systemd-run", "--user", "--quiet", "--collect", f"--slice={kind_slice(kind)}",
             f"--unit={name}", f"--description=buddy {kind}: {' '.join(meta['cmd'])}"]
     argv += [x for p in props for x in ("-p", p)]
-    argv += ["--", sys.executable, "-I", "-X", "utf8", str(LAUNCHER), str(d)]  # UTF-8 mode (-I ignores PYTHONUTF8)
+    argv += ["--", *selfstart.launcher("unitexec", d)]  # a one-file build runs it as `buddy _launch unitexec`
     p = subprocess.run(argv, capture_output=True, text=True, timeout=30, encoding="utf-8", errors="replace")
     if p.returncode != 0:
         if "already" in p.stderr:

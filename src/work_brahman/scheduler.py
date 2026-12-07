@@ -22,13 +22,12 @@ import logging
 import os
 import re
 import subprocess
-import sys
 import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import procs
+from . import procs, selfstart
 from .runs import Run, tail
 from .text import t
 
@@ -238,7 +237,7 @@ class Scheduler:
     def _run(self, key: str, kind: str, name: str, trigger: str, timeout: int, act: str = "") -> None:
         run = Run(self.state, kind, name, trigger)
         env = dict(os.environ, BUDDY_RUN_ID=run.id, BUDDY_TRIGGER=trigger)
-        cmd = [sys.executable, "-X", "utf8", "-m", "work_brahman.cli", "-c", self.config_path, kind, name]
+        cmd = selfstart.buddy("-c", self.config_path, kind, name)  # a one-file build: `buddy -c … job x` itself
         cmd += ["--act", act] if act else []
         log.info("%s: run %s (%s)", key, run.id, trigger)
         try:

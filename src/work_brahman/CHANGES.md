@@ -5,6 +5,24 @@ once, at the first start of a new version (following `[notify]`).
 
 ## Unreleased
 
+## 20261207.3
+
+- **Chat replies from the Linux executable running as a service**: with a systemd user manager, the buddy runs
+  every child (each chat turn of Claude or Codex, each job) as a unit, and in the standalone executable that unit
+  could not start, so no chat got an answer. It starts now.
+- **Scheduled jobs, duties and families in the standalone executables**: on every system, a job's schedule or
+  "run now" started a command the executable refused, so nothing scheduled ran. The executable now starts itself.
+- **Live long stories in the standalone executables**: a long story's live session never started there (the same
+  cause). It starts now.
+- **Remote setup from the standalone executables**: `buddy setup --remote install work` ran a command the executable
+  refused, and the line for a device's ssh key named a folder that exists only while the executable runs. Both name the
+  executable itself now.
+- **A chief on a team card is a chief**: `buddy team join … --role chief` puts the owner's chief of staff on a
+  team's card under its own role, after the others; before, the role was refused and a chief could only join as a
+  comp.
+- **The chief can carry the owner's go**: with the owner's standing word, its yes counts as theirs (making private
+  things public, deletions and security still go to the owner).
+
 ## 20261207.2
 
 - **Before you upgrade:** with no view mode set, the buddy now shows public stories only, on the page and in the chats.

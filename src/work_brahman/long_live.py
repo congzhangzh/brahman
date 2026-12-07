@@ -34,7 +34,7 @@ import uuid
 from pathlib import Path
 
 from . import long_stories as L
-from . import portable, procs
+from . import portable, procs, selfstart
 from .text import t
 
 LAUNCHER = Path(__file__).with_name("longexec.py")
@@ -152,7 +152,7 @@ def start(state: Path, channels: list, number: int, engine, prompt: str = "", *,
 def _launch(d: Path, number: int) -> tuple[int, str]:
     """The launcher as a unit under the umbrella (Linux with systemd), else as a child in its
     own session (it then dies with a restart of the buddy: the session can be resumed)."""
-    argv = [sys.executable, "-I", "-X", "utf8", str(LAUNCHER), str(d)]  # UTF-8 mode (-I ignores PYTHONUTF8)
+    argv = selfstart.launcher("longexec", d)  # a one-file build runs it as `buddy _launch longexec`
     if procs.umbrella():
         unit = f"buddy-live-{number}"
         p = subprocess.run(["systemd-run", "--user", "--quiet", "--collect", f"--slice={SLICE}", f"--unit={unit}",

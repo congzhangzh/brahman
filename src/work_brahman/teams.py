@@ -10,7 +10,7 @@ and retire, and the team goes on.
     buddy team show TEAM | check TEAM | list
 
 A member is keyed by its **lineage**, its name without `-g<N>` (`app-comp-audio`), unique across
-every team; its generations hang under it. Its role (rel, po, comp, rev, dbg, edu) and area are
+every team; its generations hang under it. Its role (rel, po, comp, rev, dbg, edu, chief) and area are
 fields: one rel per team, a po per area (a po with no area is the team's only po; the owner, 2026-12-04:
 "keep both POs"), any number of the others, a comp per area (the PO, 2026-11-20).
 Only what can't be observed is kept, written by `buddy team` alone (the RM runs it): a file per
@@ -42,7 +42,7 @@ from . import portable, short_stories as shorts
 from .channel import Channel
 from .text import t
 
-KINDS = ("rel", "po", "comp", "rev", "dbg", "edu")  # the card's order (the PO, 2026-11-20)
+KINDS = ("rel", "po", "comp", "rev", "dbg", "edu", "chief")  # the card's order (the PO, 2026-11-20; chief 2026-12-07)
 ONE_PER_TEAM = ("rel",)  # any number of the others: a comp per area
 ONE_PER_AREA = ("po",)  # one per area, and one with no area is the team's only one
 ORDER = {k: i for i, k in enumerate(KINDS)}
@@ -124,7 +124,8 @@ def _guess(name: str) -> str:
     """An old "member" row's role, from its name's words; never po or rel, which only the old
     rosters' rm and po say. `buddy team set NAME --role R` corrects a wrong one."""
     words = set(name.split("-"))
-    return "rev" if words & {"rev", "review"} else "dbg" if "dbg" in words else "edu" if "edu" in words else "comp"
+    return "rev" if words & {"rev", "review"} else "dbg" if "dbg" in words else "edu" if "edu" in words \
+        else "chief" if "chief" in words else "comp"
 
 
 def _convert(d: Path) -> None:

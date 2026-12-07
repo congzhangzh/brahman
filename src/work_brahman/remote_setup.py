@@ -34,6 +34,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from . import selfstart
+
 # The spaces built in, the shell's SPACE_INFO: units and default ports (test_remote_setup compares them)
 SPACES = {
     "work": {"title": "the workbench", "units": ["buddy.service"], "port": 8787},
@@ -229,7 +231,7 @@ class Server:
     def _installers(self, space: str) -> list[list[str]] | None:
         """The checkout's own installer for a space (None: not here, or not the buddy's to install)."""
         if space == "work":
-            return [[sys.executable, "-m", "work_brahman", "service", "install"]]
+            return [selfstart.buddy("service", "install")]  # a one-file build: `buddy service install`
         if "install" in self.spaces[space]:  # the owner's own space: its installer from buddy.toml
             return [self.spaces[space]["install"]]
         if space in ("terminal", "browser"):
@@ -300,7 +302,10 @@ class Server:
 
 def line(env) -> str:
     """The key line's options, for `<options> <the device's public key>`: the buddy command found on
-    PATH (its wrapper, ~/.local/bin/buddy), by its absolute path."""
+    PATH (its wrapper, ~/.local/bin/buddy), by its absolute path. A one-file build is that command itself:
+    its sys.prefix is the folder it unpacks to for this run only, gone after it."""
+    if selfstart.frozen():
+        return f'restrict,command="{Path(sys.executable).absolute()} setup --remote"'
     venv = Path(sys.prefix).resolve()
     outside = os.pathsep.join(d for d in (env.get("PATH") or "").split(os.pathsep)  # not the venv's own entry
                               if d and not Path(d).resolve().is_relative_to(venv))  # point: `uv run` puts it first

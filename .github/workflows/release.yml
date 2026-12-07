@@ -106,6 +106,29 @@ jobs:
           test -f "$home/.claude/rules/brahman-team.md"
           "$b" team doc > "$home/team-doc.txt"   # a file, not a pipe: grep -q stops early, pipefail would read a broken pipe
           grep -q "Team and roles" "$home/team-doc.txt"
+          # a one-file build starts pieces of itself as `buddy _launch <launcher>` and `buddy <args>`, never as a
+          # Python (20261207.2: every unit, scheduled job and live long story was refused, exit 2)
+          # the unit launcher (procs: every child under a systemd user manager, each chat turn too)
+          u="$RUNNER_TEMP/unit"; mkdir -p "$u"; printf '{"cmd": ["%s", "--help"]}' "$b" > "$u/spec.json"
+          "$b" _launch unitexec "$u" > "$u/out"   # a file, not a pipe: grep -q stops early (the team doc's note)
+          grep -q "start here" "$u/out" && test "$(cat "$u/rc")" = 0 && test ! -e "$u/spec.json"
+          # the same as a real transient unit, where a systemd user manager answers (not on most CI runners)
+          if [ "$RUNNER_OS" = Linux ] && systemctl --user show -p Version --value > /dev/null 2>&1; then
+            u2="$RUNNER_TEMP/unit2"; mkdir -p "$u2"; printf '{"cmd": ["%s", "--help"]}' "$PWD/$b" > "$u2/spec.json"
+            # a unit gets no environment of ours: hand it the test's home, never the machine's own
+            systemd-run --user --wait --collect --quiet --setenv=HOME --setenv=XDG_CONFIG_HOME --setenv=XDG_STATE_HOME \
+              -p "StandardOutput=file:$u2/out" -- "$PWD/$b" _launch unitexec "$u2"
+            grep -q "start here" "$u2/out" && test "$(cat "$u2/rc")" = 0
+          fi
+          # a live long story's launcher (a FIFO for its input: not on Windows, whose live sessions use a named pipe)
+          if [ "$RUNNER_OS" != Windows ]; then
+            l="$RUNNER_TEMP/live"; mkdir -p "$l"; mkfifo "$l/in"; printf '{"cmd": ["%s", "--help"]}' "$b" > "$l/spec.json"
+            "$b" _launch longexec "$l" > "$l/out"
+            grep -q "start here" "$l/out" && test "$(cat "$l/rc")" = 0
+          fi
+          { "$b" _launch nothing 2>&1 || true; } | grep -q "no launcher 'nothing'"
+          # a scheduled job's command, as the scheduler starts it: the buddy's own (`buddy -c <config> job <name>`)
+          { "$b" -c "$cfg" job nosuch 2>&1 || true; } | grep -q "no job 'nosuch'"
       - name: The wheel on this OS, as uv installs it
         shell: bash
         run: |

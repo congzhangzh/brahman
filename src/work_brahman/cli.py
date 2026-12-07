@@ -21,7 +21,7 @@ import time
 import tomllib
 from pathlib import Path
 
-from . import asks, configure, install, long_live, long_stories as longs, portable, procs, short_stories as shorts, teams, text, topics
+from . import asks, configure, install, long_live, long_stories as longs, portable, procs, selfstart, short_stories as shorts, teams, text, topics
 from .bot import Bot, Sessions
 from .channel import QUOTA, Linked, outcome, post_all
 from .duties import DUTIES
@@ -505,6 +505,8 @@ def _relaunch() -> int:
 
 
 def main() -> int:
+    if sys.argv[1:2] == [selfstart.LAUNCH]:  # a launcher, started by the buddy itself (selfstart: one-file builds)
+        return selfstart.launch(sys.argv[2:])
     if os.name == "nt" and not sys.flags.utf8_mode and not getattr(sys, "frozen", False):
         return _relaunch()
     _utf8()
@@ -755,7 +757,7 @@ def main() -> int:
     t.add_argument("team")
     t.add_argument("name", help="the session carrying it (claude --name)")
     t.add_argument("--role", default="comp", choices=[k for k in teams.KINDS if k != "rel"],
-                   help="a po per area (one with no area is the team's only po); any number of comp, rev, dbg, edu (a comp per area)")
+                   help="a po per area (one with no area is the team's only po); any number of comp, rev, dbg, edu, chief (a comp per area)")
     for t in (msub.choices["new"], msub.choices["join"]):
         t.add_argument("--area", default="", help="what it owns, in a few words (a comp's area)")
         t.add_argument("--project", default="", help="its repository (its book is in that project's memory)")
