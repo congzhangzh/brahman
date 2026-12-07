@@ -97,6 +97,11 @@ port = 8787
 # port = 8800
 # install = ["bash", "/abs/path/to/install-units.sh"]
 
+# The shell's checkout, for the Terminal's and the Browser's proxy installers. Unset: a brahman-shell
+# folder beside the buddy's checkout, if there is one; else those two spaces are "not here".
+# [shell]
+# checkout = "~/projects/brahman-shell"
+
 # A Lark/Feishu Base as a workbench: runs, asks, PRs, threads and workflows as tables,
 # for Lark's charts and dashboards. One way, buddy -> Base, every minute. The buddy creates
 # the Base and shares it with share_with (your open_id, ou_...). Needs the app scopes

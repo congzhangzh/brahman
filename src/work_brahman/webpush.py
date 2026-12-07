@@ -255,6 +255,8 @@ class WebPush:
         from . import privacy
         from .text import t
         ref, link, tag = where(kind, title)
+        if ref and privacy.hidden_ref(self.state, ref):  # above the view mode: no event, no push at all
+            return True
         private = privacy.private_ref(self.state, ref) if ref else (kind in ("story", "team") or None)
         if private:
             team = ref.startswith("team:") or (not ref and kind == "team")

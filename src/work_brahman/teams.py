@@ -704,7 +704,7 @@ def observe(state: Path, tm: dict) -> list[dict]:
     """The card's rows in roster() order (rel, po, comp, rev, dbg, edu; then area), as they are
     right now. `kind` is the member's role, `role` its lineage (the page's links name it so)."""
     sessions, windows = _sessions(), _pys_windows()
-    stories = [s for s in shorts.all_stories(state) if s["status"] == "running"]
+    stories = [s for s in shorts.shown(state) if s["status"] == "running"]  # the view mode's (privacy.ceiling)
     rows = []
     for x, r in roster(state, tm):
         g = live(r) or (r["generations"][-1] if r["generations"] else {"name": x["member"], "gen": 0})

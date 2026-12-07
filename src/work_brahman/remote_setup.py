@@ -45,7 +45,30 @@ VERBS = ("check", "install", "start", "restart", "line")
 NAME = re.compile(r"[a-z][a-z0-9-]{0,23}\Z")  # an owner's space: a short lowercase word
 UNIT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,79}\.service\Z")  # never a leading -: an option
 PREFIX = ("buddy", "setup", "--remote")
-REPO = Path(__file__).resolve().parents[3]  # brahman/src/work_brahman/remote_setup.py → the checkout
+ROOT = Path(__file__).resolve().parents[2]  # src/work_brahman/remote_setup.py → the buddy's own checkout
+SHELL = "brahman-shell"  # the shell's checkout, when it sits beside the buddy's
+
+
+def shell_checkout(cfg: dict | None, root: Path = ROOT) -> tuple[Path | None, str]:
+    """Where the shell's installers (the Terminal, the Browser's proxy) are, and why the owner's setting
+    was left out ("" when it wasn't):
+
+        [shell]
+        checkout = "~/projects/brahman-shell"   # the shell's checkout, wherever it is
+
+    else a `brahman-shell` folder beside the buddy's checkout, else none: those spaces are then "not here"."""
+    sh = (cfg or {}).get("shell")
+    v = sh.get("checkout") if isinstance(sh, dict) else None
+    why = ""
+    if v is not None:
+        if not isinstance(v, str) or not v.strip():
+            why = "checkout is not a path"
+        elif (p := Path(v).expanduser()).is_dir():
+            return p, ""
+        else:
+            why = f"{v} is not a folder"
+    beside = root.parent / SHELL
+    return (beside if beside.is_dir() else None), why
 
 
 def spaces(cfg: dict | None) -> tuple[dict, list[tuple[str, str]]]:
@@ -162,8 +185,9 @@ class Server:
     """What one request looks at and does; run and listening are swapped in tests."""
 
     def __init__(self, cfg: dict | None = None, run=_run, listening=_listening, home: Path | None = None,
-                 repo: Path = REPO):
-        self.run, self.listening, self.repo = run, listening, repo
+                 root: Path = ROOT, shell: Path | None = None):
+        self.run, self.listening = run, listening
+        self.shell, self.shell_bad = (shell, "") if shell else shell_checkout(cfg, root)
         self.home = home or Path.home()
         self.spaces, self.bad = spaces(cfg)
         self.ports = {name: s["port"] for name, s in self.spaces.items()}
@@ -210,8 +234,8 @@ class Server:
             return [self.spaces[space]["install"]]
         if space in ("terminal", "browser"):
             name = "brahman-terminal" if space == "terminal" else "brahman-socks"
-            script = self.repo / "shell" / ("terminal" if space == "terminal" else "browser") / name
-            return [["bash", str(script), "install"]] if script.is_file() else None
+            script = self.shell / ("terminal" if space == "terminal" else "browser") / name if self.shell else None
+            return [["bash", str(script), "install"]] if script and script.is_file() else None
         return None  # desktop: the RDP kit's
 
     def _login(self, space: str) -> list[str] | None:
@@ -281,7 +305,7 @@ def line(env) -> str:
     outside = os.pathsep.join(d for d in (env.get("PATH") or "").split(os.pathsep)  # not the venv's own entry
                               if d and not Path(d).resolve().is_relative_to(venv))  # point: `uv run` puts it first
     found = shutil.which("buddy", path=outside)
-    cmd = str(Path(found).absolute()) if found else str(REPO / "brahman" / "scripts" / "buddy")
+    cmd = str(Path(found).absolute()) if found else str(ROOT / "scripts" / "buddy")
     return f'restrict,command="{cmd} setup --remote"'
 
 
@@ -313,6 +337,8 @@ def doctor_rows(cfg: dict | None = None, server: Server | None = None) -> list[t
     srv = server or Server(cfg)
     rows = [(None, f"space · [spaces.{name}] in buddy.toml left out: {why}", "fix it or remove it")
             for name, why in srv.bad]
+    if srv.shell_bad:
+        rows.insert(0, (None, f"space · [shell] checkout in buddy.toml left out: {srv.shell_bad}", "fix it or remove it"))
     for name in srv.spaces:
         c = srv.check(name)
         state = ("running, port %d" % c["port"]) if c["ok"] else ", ".join(

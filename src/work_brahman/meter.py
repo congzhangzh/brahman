@@ -49,7 +49,7 @@ def meter(state: Path, days: int | None = DAYS) -> dict:
             continue
         if a.get("answer") and not a["answer"].get("stopped") and a["answer"].get("at", "") >= since:
             human += 1
-    for s in shorts.all_stories(state):
+    for s in shorts.shown(state):  # the view mode's: the page's meter counts no hidden work
         first = min(first or s["started"], s["started"]) if s["started"] >= since else first
         digital += sum(1 for m in s["marks"] if (m.get("at") or "") >= since)
         human += sum(1 for r in s.get("replies", []) if r["at"] >= since)

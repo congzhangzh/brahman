@@ -99,7 +99,11 @@ def judge(kind: str, story: dict, extra: list[str] | None = None) -> tuple[bool,
 
 
 def tag(kind: str, story: dict) -> None:
-    """Before a save: judge again when the text changed, unless marked by hand."""
+    """Before a save: judge again when the text changed, unless marked by hand. A super-private
+    story is never judged again: it stays private, whatever the marker or a config default says."""
+    if story.get(FIELD):
+        story["private"] = True
+        return
     if story.get("private_by") == HAND:
         return
     s = sig(kind, story)
@@ -110,7 +114,9 @@ def tag(kind: str, story: dict) -> None:
 
 
 def by_hand(story: dict, value: str) -> None:
-    """on, off or auto."""
+    """on, off or auto. A super-private story is never lowered (ValueError): `done` ends it."""
+    if story.get(FIELD):
+        raise ValueError(f"#{story.get('id')} is super-private: nothing lowers it (done ends it)")
     if value == "auto":
         story.pop("private_sig", None)
         story["private_by"] = ""
@@ -189,7 +195,13 @@ def _edit(state: Path, kind: str, ident: str, fn) -> dict | None:
 
 
 def mark(state: Path, kind: str, ident: str, value: str | None) -> dict | None:
-    """Set (on, off, auto) or just read the private mark; auto is for stories."""
+    """Set (on, off, auto; super for a short story: raise_super) or just read the private mark; auto
+    is for stories. ValueError: a refusal (super-private is never lowered; super is for short stories)."""
+    if value == SUPER:
+        if kind != "short":
+            raise ValueError("only a short story can be super-private")
+        return raise_super(state, int(ident)) if str(ident).isdigit() else None
+
     def change(rec):
         if not value or (kind == "team" and value == "auto"):
             return False
@@ -217,6 +229,8 @@ KINDS = {"short-story": "short", "long-story": "long", "team": "team"}  # a run'
 def describe(kind: str, rec: dict) -> str:
     name = rec.get("team") if kind == "team" else f"#{rec['id']}"
     star = ", ⭐ demo" if rec.get("demo") else ""
+    if rec.get(FIELD):
+        return f"{name}: super-private (never lowered){star}"
     return f"{name}: {'private' if is_private(rec) else 'public'} ({rec.get('private_by') or 'not marked yet'}){star}"
 
 
@@ -265,3 +279,175 @@ def leaks(o) -> str:
 
 
 _sample = None
+
+
+# ---- super-private, and the server's view mode (the owner, 2026-12-06) ----------------------------
+# A third level for a short story: **super-private**, chosen at its start (`buddy short start …
+# --super-private`) or raised to (`buddy short private <n> super`), and never lowered: no `auto`, no
+# marker, no click, no cookie and no config default takes it back down; `done` ends the story.
+#
+# **The view mode** is one setting for the whole server, fixed when `buddy serve` starts: `--view
+# public|private|super-private`, else the env BUDDY_VIEW (the flag wins), else public (fail closed); a bad
+# value refuses to start. 1. public: no private and no super-private story anywhere; 2. private:
+# private ones too; 3. super-private: everything. **Every surface follows it** (the owner's answer A(b), the
+# PO's spec v3): the page and its /api, the chat cards (Telegram, Lark, Feishu, the web chat), the
+# Lark table, the team card, the event stream, web push and APNs, `/short` in a chat, the stale
+# stories' post, a `buddy notify` naming a story, and `buddy short list` when it is not a terminal.
+# A browser may narrow the page (the public-view cookie), never widen it.
+#
+# **Every process uses the server's mode:** a card is drawn by whichever process changes the story
+# (`buddy-short` in a terminal as well as `buddy serve`), so the server writes its mode to
+# state/view.json (0600) when it starts and touches it every BEAT seconds; any other process reads it
+# and takes "public" when the file is missing, unreadable or older than FRESH seconds (no server
+# runs). A story above the mode keeps its cards edited to one closed line (closed()), and nothing new
+# is drawn for it. The owning session's own commands (mark, note, check, done, show) still print the
+# story in full in its terminal: they never leave this machine.
+
+VIEWS = ("public", "private", "super-private")
+_RANK = {v: i for i, v in enumerate(VIEWS)}
+VIEW_ENV = "BUDDY_VIEW"
+VIEW_FILE = "view.json"
+BEAT = 15.0  # seconds between the server's touches of state/view.json
+FRESH = 60.0  # seconds a view.json without a touch still counts (a restart fits in it)
+SUPER = "super-private"  # the level and the view mode's word (the owner, 2026-12-06: "easy to understand")
+FIELD = "super"  # the story's own flag: True, never taken back
+_serving: str | None = None  # this process's mode, once it is `buddy serve`
+
+
+def view_of(flag: str | None, env: dict | None = None) -> str:
+    """The mode `buddy serve` starts in: the flag, else BUDDY_VIEW, else "public". A bad value
+    raises ValueError with the reason: the server refuses to start rather than guess."""
+    env = os.environ if env is None else env
+    for given, where in ((flag, "--view"), (env.get(VIEW_ENV), VIEW_ENV)):
+        if given is None or (where == VIEW_ENV and given == ""):
+            continue
+        v = str(given).strip().lower()
+        if v not in VIEWS:
+            raise ValueError(f"{where}={given!r}: the view mode is one of {', '.join(VIEWS)} "
+                             "(public only, include private, include super-private)")
+        return v
+    return "public"
+
+
+def serve_view(state: Path, mode: str, beat: bool = True) -> None:
+    """`buddy serve`: fix this process's mode (once: a second, different one raises) and tell the
+    other processes on this machine (state/view.json, 0600, touched every BEAT seconds)."""
+    global _serving
+    if mode not in VIEWS:
+        raise ValueError(f"view mode {mode!r}: one of {', '.join(VIEWS)}")
+    if _serving is not None and _serving != mode:
+        raise RuntimeError(f"the view mode is fixed at the start ({_serving}); restart the server to change it")
+    _serving = mode
+    p = Path(state) / VIEW_FILE
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump({"view": mode, "pid": os.getpid()}, f)
+    os.chmod(tmp, 0o600)
+    tmp.replace(p)
+    if beat:
+        import threading
+        import time
+
+        def touch():
+            while True:
+                time.sleep(BEAT)
+                try:
+                    os.utime(p)
+                except OSError:
+                    pass
+        threading.Thread(target=touch, name="view-beat", daemon=True).start()
+
+
+def served(state: Path | None, now: float | None = None) -> str | None:
+    """The server's view mode as this process knows it: its own when it is the server, else the
+    running server's (state/view.json, fresh); None when no server runs (or the file is bad)."""
+    if _serving is not None:
+        return _serving
+    if state is None:
+        return None
+    import time
+    p = Path(state) / VIEW_FILE
+    try:
+        if (now or time.time()) - p.stat().st_mtime > FRESH:
+            return None
+        v = json.loads(p.read_text(encoding="utf-8")).get("view")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return v if v in VIEWS else None
+
+
+def ceiling(state: Path | None, now: float | None = None) -> str:
+    """The view mode every surface follows here: the server's (served()), else "public" (fail closed)."""
+    return served(state, now) or "public"
+
+
+def level(story: dict | None) -> str:
+    """public, private or super. Not found: super (shown nowhere but mode 3; fail closed)."""
+    if story is None or story.get(FIELD):
+        return SUPER
+    return "private" if is_private(story) else "public"
+
+
+def allows(view: str, lvl: str) -> bool:
+    """May a surface in this view mode show something of this level? An unknown mode is public."""
+    return _RANK.get(lvl, _RANK[SUPER]) <= _RANK.get(view, 0)
+
+
+def shown(story: dict | None, view: str) -> bool:
+    """The one filter every surface uses (the guard test holds them to it)."""
+    return story is not None and allows(view, level(story))
+
+
+def ref_level(state: Path, ref: str) -> str | None:
+    """A run id's level ("short-story:12", "long-story:3", "team:kit"); None: not one of those (a
+    duty's run, a chat). On private_ref (one not found is private: fail closed), plus a short
+    story's super level; long stories and teams have none (yet)."""
+    from . import short_stories
+    p = private_ref(state, ref)
+    if p is None:
+        return None
+    kind, _, n = ref.partition(":")
+    if kind == "short-story" and n.isdigit() and (short_stories.load(state, int(n)) or {}).get(FIELD):
+        return SUPER
+    return "private" if p else "public"
+
+
+def hidden_ref(state: Path, ref: str, view: str | None = None) -> bool:
+    """Is this run id above the mode (so no surface may name it)? False for what isn't a story or team."""
+    view = ceiling(state) if view is None else view
+    if view == SUPER or not ref:  # the widest mode hides nothing: no file read on every poll
+        return False
+    lvl = ref_level(state, ref)
+    return lvl is not None and not allows(view, lvl)
+
+
+def raise_super(state: Path, number: int) -> dict | None:
+    """`buddy short private <n> super`: up to super-private, never back. A child of a step can't
+    go alone (its title is on its parent's card: raise the parent), and a story shared with peers
+    can't at all (its plan is on their machines). Its children go up with it. Returns the story
+    (None: not found); raises ValueError for a refusal. The cards it already has are closed by the
+    next draw: it is marked undrawn, so `buddy serve` draws (closes) them even when this terminal
+    has no chat."""
+    from . import short_stories as shorts
+    s = shorts.load(state, number)
+    if s is None:
+        return None
+    up = s.get("parent")
+    if up and not (shorts.load(state, up["story"]) or {}).get(FIELD):
+        raise ValueError(f"#{number} is a part of #{up['story']}, whose card shows its title: "
+                         f"raise #{up['story']} instead (its parts go with it)")
+    if str(s.get("who", "")).endswith("/peer story"):
+        raise ValueError(f"#{number} is shared with peers (its plan is on their machines): it can't be super-private")
+
+    def lift(rec):
+        rec[FIELD] = True
+        rec["private"], rec["private_by"] = True, HAND
+        if rec.get("chats") or rec.get("copies"):
+            rec["undrawn"] = True
+    got = _edit(state, "short", str(number), lift)
+    for c in shorts.children(got or {}):
+        if (shorts.load(state, c) or {}).get(FIELD) is not True:
+            _edit(state, "short", str(c), lift)
+    return got

@@ -34,6 +34,7 @@ other, have professional parts, a stable relationship, and dynamic by release ma
   | `comp` | component developer (the owner, 2026-11-17: "for the role, member is not a good word; I prefer component developer"; "member" stays the word for any long-lived team session) | `shadow-comp-g3` (FreeRDP's shadow server, encoders, sesman, the hosts), `freerdp-web-comp-g9`, `xrdp-comp-g2`, `avm-comp-g1` |
   | `dbg` | tricky debugging across components: the root cause with evidence (A/B, bisect, logs), the fix on its own local branch, handed to the area's owner (never a commit to another member's branch) | `rdp-dbg-g1` |
   | `edu` | teaching: teaches the owner from the real work in the tutor style (diagnose the gap, the why, one check question, the next step), keeps the lessons and the project's book (the chronicle); read-only on code, never in another member's branch. Like the buddy, not bound to one group (the owner, 2026-11-14: "for edu roles it's like the brahman, no need to restrict to the group; sometimes one all-in-one edu is acceptable too"): one project, several or all; the context names the scope, and an all-projects edu's pys window goes in the reserved group `shared` (`pys group shared`; every group's team shows it as "(shared)") | `rdp-edu-g1`, `all-edu-g1` |
+  | `chief` | the owner's chief of staff across every team: one all-projects member, runs only on the owner's word, talks to the teams' POs and RMs, never gives the owner's go (see "The chief" below) | `all-chief-g1` |
 
   Short context words, so `<name> [<job>] <state>` (e.g. `shadow-comp-g3 #331 keys busy`) fits a pys title (~24 characters; when a clear name is longer, the work part shrinks) (the
   team block, "Window titles"). All the area's work goes to its member, whatever the topic.
@@ -139,6 +140,30 @@ freerdp-po-g6: 258k, 2 compactions, young").
 
 Names show the generation: `<context>-<role>[-<area>]-g<N>` (e.g. `xrdp-comp-g2`, `ghostty-comp-win-g1`). The RM ages and hands over the same
 way; its book is the kit's project memory.
+
+## The chief
+
+One all-projects member, `all-chief-g<N>`, in the reserved pys group `shared` (like an all-projects edu): the owner's
+chief of staff across every team. It belongs to no team: it keeps no product's code, and it is started the way a member is,
+by an RM on the owner's go.
+
+- **It runs only on the owner's word.** The owner talks to it, or leaves a standing word for a while: the
+  `chief-rounds` skill checks every live team every half hour while the owner is away. While the owner is away it
+  coordinates; while the owner is back it only records and answers.
+- **It talks only to a team's PO or RM**, never to a member. It reads every team's cards, stories, windows and CI,
+  answers their questions with facts and a recommendation, tells two teams when they need the same thing (a machine, a
+  release, a person; the order is theirs), and tells an RM which of its members' books are due.
+- **It never gives the owner's go.** A go it relays only queues work; the owner types the go in the doing member's
+  own window. A decision only the owner can make goes on the owner's card, unless a standing go recorded in the
+  team's memory covers it. It never edits code or a product's files, never starts, stops, restarts, merges, pushes or
+  deletes anything, and never runs `buddy-team check` (the owner's replies there are the RM's to read).
+- **What waits on the owner comes first**, oldest first, with how long ("waiting on you since 03:18Z, 1 h 11 min"),
+  then the rest. Times come from the clock and the card or message that started the wait, never from memory; no fact
+  → "since ? (not recorded)". The same as the Blocked on / Going for / Progress columns of the PO's and RM's tables.
+- **It grows by need.** It starts with what exists: the cards, "Waiting for you", the team cards, a long story,
+  SendMessage. An ability is added the first time the owner really needs it, in the smallest form that does the job (a
+  script when a script can do it), and written into its book. Nothing is planned ahead: no framework, no card type, no
+  config of its own.
 
 ## Where each role lives
 

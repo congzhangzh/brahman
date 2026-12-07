@@ -47,7 +47,7 @@ class Team:
         """A row per member, RM first, with every short story its sessions started (any
         generation): running first, then the newest. A story recorded for another team stays
         there."""
-        stories = shorts.all_stories(self.state_dir)
+        stories = shorts.shown(self.state_dir)  # the view mode's (privacy.ceiling)
         rows = []
         for x, r in teams.roster(self.state_dir, tm):
             names = {g["name"] for g in r.get("generations", [])}

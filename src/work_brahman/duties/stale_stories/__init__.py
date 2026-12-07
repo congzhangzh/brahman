@@ -127,5 +127,10 @@ class StaleStories:
         self.last = {"asked": len(asked), "quiet": len(quiet), "closed": [s["id"] for s in closed], "unsure": unsure}
         if not closed:
             return "", ""
-        rows = "\n".join(f"- #{s['id']} {s['title']}" for s in closed)
-        return t("stale.closed", n=len(closed), h=round(self.quiet / 3600)) + "\n" + rows, ""
+        from ... import privacy  # closed all the same; named only when the view mode shows them
+        view = privacy.ceiling(self.state_dir)
+        named = [s for s in closed if privacy.shown(s, view)]
+        if not named:
+            return "", ""
+        rows = "\n".join(f"- #{s['id']} {s['title']}" for s in named)
+        return t("stale.closed", n=len(named), h=round(self.quiet / 3600)) + "\n" + rows, ""

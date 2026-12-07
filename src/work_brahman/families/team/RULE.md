@@ -13,7 +13,7 @@ bug that crosses components; it finds the root cause with evidence, fixes only o
 branch and hands the fix to the area's owner, never commits to another member's branch), `edu` teaching (the owner,
 2026-11-14: teaches him from the real work in the tutor style, keeps lessons and the project's book; read-only on code;
 like the buddy, not bound to one group: one project, several or all, the context names the scope, `rdp-edu-g1` or
-`all-edu-g1`, and an all-projects edu's pys window goes in the reserved group `shared`: `pys group shared`). The context is usually the project (an area
+`all-edu-g1`, and an all-projects edu's pys window goes in the reserved group `shared`: `pys group shared`), `chief` the owner's chief of staff across every team (one all-projects member, `all-chief-g<N>`, group `shared`: runs only on the owner's word, talks only to the teams' POs and RMs, never gives the owner's go; `buddy-team doc`, "The chief"). The context is usually the project (an area
 only when a project has several members: FreeRDP's `shadow`), short but clear across all of the owner's projects (`rdp`, not `kit`: there are many kits; `shadow`, not
 `server`); clear beats short. E.g. `rdp-po-g2`, `rdp-rel-g1`, `avm-rel-g1`, `freerdp-rev-g2`,
 `ghostty-comp-win-g1`, `xrdp-comp-g2`, `rdp-dbg-g1`, `all-edu-g1`. No heavy role: heavy work belongs to the member whose area it

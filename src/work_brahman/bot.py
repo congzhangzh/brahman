@@ -489,6 +489,9 @@ class Bot:
         closed = asks.stop_all(self.state, self.channels, ch.name, msg.sender) if self.state else 0
         stories = (shorts.stop_all(self.state, self.channels, where=ch.name, who=msg.sender)
                    if self.state else [])
+        if stories:  # every one is asked to stop; the reply names only those the view mode shows
+            from . import privacy
+            stories = [n for n in stories if not privacy.hidden_ref(self.state, f"short-story:{n}")]
         log.warning("STOP from %s by %s: %d processes, tasks %s, %d asks", ch.name, msg.sender,
                     killed, tasks, closed)
         text = (t("stop.head", where=app(ch.name)) + tn("stop.killed", killed)

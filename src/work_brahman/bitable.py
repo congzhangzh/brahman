@@ -134,7 +134,7 @@ def rows(state: Path, cfg: dict, days: int = 30) -> dict[str, dict[str, dict]]:
                 "Last status": last["status"] if last else "never"}
     # A family is a workflow too, and its stories are its runs (the web's level 1 does the same).
     now = int(time.time() * 1000)
-    for s in shorts.all_stories(state):
+    for s in shorts.shown(state):  # the view mode's (privacy.ceiling): Lark's cloud sees no more
         status = "stopped" if s["status"] == "failed" and s.get("stop") else s["status"]
         started, ended = _ms(s["started"]), _ms(s["ended"])
         out["Short stories"][f"#{s['id']}"] = {

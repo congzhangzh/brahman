@@ -69,9 +69,10 @@ def _status(config: str | None) -> int:
             print(install.line(*r))
     if port := cfg.get("web", {}).get("port"):
         print(f"\nworkbench: http://127.0.0.1:{port}/")
-    running = [s for s in shorts.all_stories(state) if s["status"] == "running"]
+    view = "super-private" if sys.stdout.isatty() else None  # a terminal sees all; piped, the view mode's
+    running = [s for s in shorts.shown(state, view) if s["status"] == "running"]
     print(f"\nshort stories running: {len(running)}" + (" (buddy short list)" if running else ""))
-    for line in shorts.board(state).splitlines()[:5] if running else []:
+    for line in shorts.board(state, view=view).splitlines()[:5] if running else []:
         print("  " + (line if len(line) <= 100 else line[:99] + "…"))
     if len(running) > 5:
         print(f"  … {len(running) - 5} more")
@@ -158,12 +159,14 @@ def _short(args, state: Path, channels: list, chats: list[str]) -> int:
     if a == "start":
         t = shorts.start(state, channels, chats, args.title, args.mark, who=args.who, note=args.note,
                          parent=args.parent or os.environ.get("BUDDY_STORY", ""), by=shorts.executor(),
-                         team=", ".join(teams.of_session(state, _session_name())))
+                         team=", ".join(teams.of_session(state, _session_name())),
+                         super_private=getattr(args, "super_private", False))
         if w := _window():
             shorts.hold(state, t["id"], w)
             shorts.retitle(state, w)
         print(t["id"])
-        return 0 if t["copies"] or not channels else 1  # behind the gate the buddy draws it
+        from . import privacy  # above the view mode: no card on purpose
+        return 0 if t["copies"] or not channels or not privacy.shown(t, privacy.ceiling(state)) else 1
     if a == "ask":
         if not (args.question or args.fork):
             print("ask needs a question, or --fork NAME", file=sys.stderr)
@@ -178,6 +181,14 @@ def _short(args, state: Path, channels: list, chats: list[str]) -> int:
         if args.wait:
             return _wait(state, args.number, q["id"], args.timeout)
         return _news(state, args.number)
+    if a == "stop":  # ■ Stop from this terminal: the way to steer a story that has no card
+        t = shorts.ask_stop(state, channels, args.number, where="terminal", who=_session_name())
+        if t is None:
+            print(f"no short story #{args.number}", file=sys.stderr)
+            return 2
+        print(shorts.title(t))
+        print("stop asked" if t.get("stop") else f"short story #{args.number} has ended")
+        return 0
     inputs = outputs = found = None
     if a == "mark":  # only mark has --in/--out (eff4688 read them for done, note and plan too, and broke them)
         from . import links as L
@@ -354,7 +365,11 @@ def _story_private(state: Path, kind: str, ident, value: str | None, tag: str = 
     """`buddy-short private|demo <n> [on|off|auto]`, the same for long stories, and
     `buddy-team private|demo <team> [on|off]` (privacy.py)."""
     from . import privacy
-    rec = (privacy.mark if tag == "private" else privacy.demo)(state, kind, str(ident), value)
+    try:
+        rec = (privacy.mark if tag == "private" else privacy.demo)(state, kind, str(ident), value)
+    except ValueError as e:  # super-private is never lowered; a part, a peer story can't be raised
+        print(e, file=sys.stderr)
+        return 2
     if rec is None:
         print(f"no {'team ' + str(ident) if kind == 'team' else f'{kind} story #{ident}'}", file=sys.stderr)
         return 2
@@ -629,7 +644,10 @@ def main() -> int:
     t.add_argument("--enable", action="store_true", help="also enable and start it")
     t.add_argument("--dry-run", action="store_true", help="print the unit, write nothing")
     t.add_argument("--force", action="store_true", help="replace a unit; the old one is kept as a backup")
-    sub.add_parser("serve", help="answer chat messages on every configured channel")
+    t = sub.add_parser("serve", help="answer chat messages on every configured channel")
+    t.add_argument("--view", default=None, metavar="MODE", help="the view mode, fixed while it runs: public (only "
+                   "public stories, the default), private (also private ones), super-private (also super-private ones); "
+                   "else $BUDDY_VIEW; every surface follows it: the page, the chat cards, the Lark table, push")
     sub.add_parser("jobs", help="list scheduled jobs")
     job = sub.add_parser("job", help="run one job and post the result")
     job.add_argument("name")
@@ -661,9 +679,14 @@ def main() -> int:
     t.add_argument("number", type=int)
     t.add_argument("value", nargs="?", choices=["on", "off"], help="none: show it")
     t = tsub.add_parser("private", help="mark a story private or public by hand (auto: back to the marker); "
-                                        "the workbench's public view hides private ones (privacy.py)")
+                                        "super-private: shown only where the server runs in view mode super-private, "
+                                        "and never lowered (privacy.py)")
     t.add_argument("number", type=int)
-    t.add_argument("value", nargs="?", choices=["on", "off", "auto"], help="none: show it")
+    t.add_argument("value", nargs="?", choices=["on", "off", "auto", "super-private"], help="none: show it")
+    t = tsub.add_parser("show", help="one story's card, in full, in this terminal (any privacy level); needs no chat")
+    t.add_argument("number", type=int)
+    t = tsub.add_parser("stop", help="ask a story's executor to stop, as ■ Stop on its card does")
+    t.add_argument("number", type=int)
     t = tsub.add_parser("start", help="a new short story; prints its number")
     t.add_argument("title")
     t.add_argument("--mark", action="append", default=[], help="a mark expected (repeat, in order); "
@@ -675,6 +698,8 @@ def main() -> int:
     t.add_argument("--note", default="")
     t.add_argument("--parent", default="", help="a child story of that step: \"12:build\", or \"12:build:mac\" "
                    "for a loop's round or a fan-out's branch (default: $BUDDY_STORY); one level, one child per step")
+    t.add_argument("--super-private", action="store_true", help="super-private from the start: no card, page, table "
+                   "or push shows it unless the server runs in view mode super-private; never lowered (privacy.py)")
     t = tsub.add_parser("mark", help="a mark happened (added if it was not planned)")
     t.add_argument("number", type=int)
     t.add_argument("name")
@@ -859,6 +884,12 @@ def main() -> int:
     from . import reach
     reach.state = state  # a chat app that can't be reached is kept there, said once (reach.py)
     if args.cmd == "serve":  # one buddy per state: a second would fight the first for the chats
+        from . import privacy
+        try:  # the view mode (privacy.py) first: a bad value refuses to start, before any lock or card
+            view = privacy.view_of(getattr(args, "view", None))
+        except ValueError as e:
+            print(f"buddy serve: {e}", file=sys.stderr)
+            return 2
         lock = state / "serve.lock"
         held = portable.hold(lock)
         if held is None:
@@ -868,6 +899,8 @@ def main() -> int:
                   file=sys.stderr)
             return 3
         _SERVE_LOCK.append(held)  # held until this process ends
+        privacy.serve_view(state, view)  # every other process here follows it (state/view.json)
+        log.info("view mode: %s (fixed until the next start)", view)
         if portable.WINDOWS:  # its log is the cmd.exe window there: a turn's traceback scrolled away
             from logging.handlers import RotatingFileHandler
             h = RotatingFileHandler(state / "buddy.log", maxBytes=1_000_000, backupCount=3, encoding="utf-8")
@@ -987,7 +1020,16 @@ def main() -> int:
             print(f"💬 reply from the owner ({r['where']}, {r['at'][11:16]}): {r['text']}")
         return 0
     if args.cmd == "short" and args.action == "list":  # read-only, needs no channel
-        print(shorts.board(state, everything=args.all))
+        # a terminal sees every level; piped to another program, only what the view mode shows
+        print(shorts.board(state, everything=args.all, view="super-private" if sys.stdout.isatty() else None))
+        return 0
+    if args.cmd == "short" and args.action == "show":  # one story, in full, here: no chat calls
+        s = shorts.load(state, args.number)
+        if s is None:
+            print(f"no short story #{args.number}", file=sys.stderr)
+            return 2
+        from . import privacy
+        print(f"{shorts.title(s)}  [{privacy.level(s)}]\n\n{shorts.markdown(s)}")
         return 0
     if args.cmd == "short" and args.action == "check":  # polled while waiting: no chat calls
         if shorts.load(state, args.number) is None:
@@ -1187,6 +1229,11 @@ def main() -> int:
         return 0 if a["copies"] else 1
 
     if args.cmd == "notify":  # another local program's notice (#605): a post, so [notify] rules
+        from . import privacy, webpush
+        ref = webpush.where("post", args.title)[0]  # "#12" in the title: short story 12, as web push reads it
+        if ref and privacy.hidden_ref(state, ref):
+            print(f"not posted: {ref} is above the view mode ({privacy.ceiling(state)})", file=sys.stderr)
+            return 0
         why: dict = {}
         posted = post_all(channels, linked.of(home), args.body or args.title, title=args.title, why=why)
         print("handed to " + (", ".join(c for c, ok in posted.items() if ok) or "no chat")

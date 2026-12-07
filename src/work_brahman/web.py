@@ -349,7 +349,7 @@ def pys_path() -> str:
     return found()
 
 
-def page(public: float = 0) -> bytes:
+def page(public: float = 0, view: str = "public") -> bytes:
     """The workbench page with its words in every language (text.py's page.* keys); it starts
     in the buddy's, and its EN / 中文 switch changes them in place. In the public view the server
     marks the body, so the page's own state can't drop the badge (privacy.py)."""
@@ -360,6 +360,11 @@ def page(public: float = 0) -> bytes:
             if html.count(tag) != 1:
                 raise RuntimeError(f"the page has {html.count(tag)} {tag!r}: the public view can't mark it")
             html = html.replace(tag, marked)
+    tag = '<span class="smode" id="smode" data-t="smode.public" data-t-title="smode.title"></span>'
+    if html.count(tag) != 1:
+        raise RuntimeError(f"the page has {html.count(tag)} view-mode badges: the server can't mark its mode")
+    html = html.replace(tag, tag.replace("smode.public", f"smode.{view}").replace(
+        '"smode"', f'"smode" data-mode="{view}"', 1).replace("></span>", f">{text.t('page.smode.' + view)}</span>"))
     html = html.replace('<html lang="en">', f'<html lang="{text.language()}">', 1)
     words = {lang: text.page(lang) for lang in text.LANGUAGES}
     html = html.replace("const TEXTS = {};", f"const TEXTS = {json.dumps(words, ensure_ascii=False)};", 1)
@@ -368,8 +373,14 @@ def page(public: float = 0) -> bytes:
 
 class Web:
     def __init__(self, port: int, state: Path, bot, scheduler, cfg: dict, home: str,
-                 chat: WebChat | None = None, families: dict | None = None, config: Path | None = None):
+                 chat: WebChat | None = None, families: dict | None = None, config: Path | None = None,
+                 view: str | None = None):
+        from . import privacy
         self.port, self.state, self.bot, self.scheduler, self.home = port, state, bot, scheduler, home
+        # the server's view mode (privacy.py), fixed here: no cookie, click or /api can widen it
+        self.view = privacy.ceiling(state) if view is None else view
+        if self.view not in privacy.VIEWS:
+            raise ValueError(f"view mode {self.view!r}: one of {', '.join(privacy.VIEWS)}")
         self.config = config  # buddy.toml, for the Setup tab (None: where `buddy init` puts it)
         self.cfg = cfg  # as the buddy started with it ([notify] webpush, read at start like every setting)
         self.chat = chat
@@ -395,7 +406,7 @@ class Web:
                 if not self._authed(path):  # the key slots (webauth.py)
                     return
                 if path == "/":
-                    return self._send(200, page(self._public()), "text/html")
+                    return self._send(200, page(self._public(), web.view), "text/html")
                 if path.startswith("/media/"):  # the corner's film and its poster
                     name = path[7:]
                     f = HERE / "static" / "media" / name
@@ -434,7 +445,7 @@ class Web:
                     return self._json(web.public_data(web.data()) if self._public() else web.marked(web.data()))
                 if path == "/api/run":  # one story or team whole: a light tile was picked
                     key = parse_qs(urlparse(self.path).query).get("id", [""])[0]
-                    run = web.public_detail(key) if self._public() else web.detail(key)
+                    run = None if web.hidden(key) else web.public_detail(key) if self._public() else web.detail(key)
                     # every answer says its view, so a public page never draws a private one (viewEnded)
                     return self._json({**run, "public": bool(self._public())}) if run else self._send(404, b"no such run", "text/plain")
                 if path == "/api/changes":  # What's new (changes.py): the notes and the running version
@@ -450,7 +461,7 @@ class Web:
                     q = parse_qs(urlparse(self.path).query)
                     key, step = q.get("id", [""])[0], q.get("step", [None])[0]
                     kind, _, n = key.partition(":")
-                    if self._public() or kind != "short-story" or not n.isdigit():
+                    if self._public() or kind != "short-story" or not n.isdigit() or web.hidden(key):
                         return self._send(403, b"arguments: a short story, in the private view only", "text/plain")
                     from . import tooluse
                     return self._json({"id": key, "step": step, "calls": tooluse.read_args(web.state, int(n), step)[-50:]})
@@ -458,6 +469,7 @@ class Web:
                     key = parse_qs(urlparse(self.path).query).get("id", [""])[0]
                     kind, _, n = key.partition(":")
                     got = (lanes.of_story(web.state, int(n)) if kind == "short-story" and n.isdigit()
+                           and not web.hidden(key)
                            and not (self._public() and web.private(key) is not False) else None)
                     if got and self._public():
                         got = web.public_lanes(got)
@@ -471,7 +483,7 @@ class Web:
 
             def _chat(self) -> dict:
                 return {"on": web.chat is not None, "public": False,
-                        "messages": web.chat.history() if web.chat else [],
+                        "messages": web.chat_shown(web.chat.history()) if web.chat else [],
                         "topics": [t for t in topics.all_topics(web.state).values()
                                    if CHAT in t["threads"] and not t.get("closed")]
                         + [{"id": x["threads"][CHAT], "name": longs.label(x), "where": "long",
@@ -528,6 +540,8 @@ class Web:
                     value = str(body.get("value", ""))
                     if kind not in privacy.KINDS or value not in ("on", "off"):
                         return self._send(400, b"id: short-story:N, long-story:N or team:NAME; value: on or off", "text/plain")
+                    if web.hidden(str(body.get("id", ""))):  # above the view mode: as if it weren't there
+                        return self._send(404, b"no such story or team", "text/plain")
                     rec = privacy.demo(web.state, privacy.KINDS[kind], ident, value)
                     if rec is None:
                         return self._send(404, b"no such story or team", "text/plain")
@@ -540,7 +554,12 @@ class Web:
                     value = str(body.get("value", ""))
                     if kind not in privacy.KINDS or value not in ("on", "off", "auto") or (kind == "team" and value == "auto"):
                         return self._send(400, b"id: short-story:N, long-story:N or team:NAME; value: on, off or auto", "text/plain")
-                    rec = privacy.mark(web.state, privacy.KINDS[kind], ident, value)
+                    if web.hidden(str(body.get("id", ""))):  # above the view mode: as if it weren't there
+                        return self._send(404, b"no such story or team", "text/plain")
+                    try:
+                        rec = privacy.mark(web.state, privacy.KINDS[kind], ident, value)
+                    except ValueError as e:  # super-private: never lowered, from here least of all
+                        return self._send(409, str(e).encode(), "text/plain")
                     if rec is None:
                         return self._send(404, b"no such story or team", "text/plain")
                     return self._json({"id": body["id"], "private": privacy.is_private(rec), "by": rec.get("private_by", "")})
@@ -581,6 +600,8 @@ class Web:
                             or (what == "reply" and not text):
                         return self._send(400, b"n, what (stop|reply|a<q>.<i>), and text for a reply",
                                           "text/plain")
+                    if web.hidden(f"short-story:{n}"):  # above the view mode: as if it weren't there
+                        return self._send(404, b"no such story", "text/plain")
                     action = f"short:{n}:{what}"
                 elif path == "/api/push/test":  # one test push to every subscribed browser (the Setup tab)
                     from . import webpush
@@ -666,6 +687,8 @@ class Web:
                     while not web.closed.is_set():
                         for ev in newer:
                             last = ev["id"]
+                            if web.hidden(str(ev.get("ref") or "")):  # above the view mode: never sent
+                                continue
                             if not public:
                                 self.wfile.write(events.frame(ev))
                             elif web.public_event(ev):  # as the public page: scrubbed (privacy.scrub)
@@ -871,6 +894,19 @@ class Web:
             return (short_stories if kind == "short-story" else longs).load(self.state, int(n))
         return None
 
+    def hidden(self, key: str) -> bool:
+        """Is this run id ("short-story:12") above the server's view mode? Then no answer names it:
+        not in a list, not by number, not as a count (privacy.hidden_ref)."""
+        from . import privacy
+        return privacy.hidden_ref(self.state, key, self.view)
+
+    def chat_shown(self, msgs: list[dict]) -> list[dict]:
+        """The web chat's history without the cards of stories above the view mode."""
+        from . import short_stories
+        hide = {s["copies"].get(CHAT) for s in short_stories.all_stories(self.state)
+                if self.hidden(f"short-story:{s['id']}")} - {None}
+        return [m for m in msgs if m.get("id") not in hide] if hide else msgs
+
     def private(self, key: str) -> bool | None:
         """A story's or a team's run id ("short-story:12", "long-story:3", "team:kit") is private;
         None: not one of those (a duty's run, a chat)."""
@@ -883,7 +919,7 @@ class Web:
         for r in d["runs"]:
             if (p := self.private(str(r.get("id", "")))) is not None:
                 r["private"] = p
-        return {**d, "runs": self.starred(d["runs"]), "public": False}
+        return {**d, "runs": self.starred(d["runs"]), "public": False, "view": self.view}
 
     def starred(self, runs: list[dict]) -> list[dict]:
         """Each story's and team's ⭐ demo tag, for the page's ⭐ Demo filter (privacy.demo)."""
@@ -900,7 +936,7 @@ class Web:
         runs = [privacy.scrub(r) for r in d["runs"] if self.private(str(r.get("id", ""))) is False]
         runs = [r for r in runs if not privacy.leaks(r)]
         total = sum(1 for r in d["runs"] if str(r.get("id", "")).split(":")[0] in ("short-story", "long-story", "team"))
-        return {**d, "runs": self.starred(runs), "asks": [], "public": True, "total": total}  # a count only: "10 of 388"
+        return {**d, "runs": self.starred(runs), "asks": [], "public": True, "total": total, "view": self.view}  # a count only: "10 of 388"
 
     def public_event(self, ev: dict) -> bool:
         """May the public view see this event? Only one about a story or team the page shows publicly
@@ -975,6 +1011,7 @@ class Web:
                 runs += f.runs(None, FULL)
             except Exception:
                 log.exception("family %s: runs failed", f.name)
+        runs = [r for r in runs if not self.hidden(str(r.get("id", "")))]  # the view mode: not even a count
         return {"now": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "workflows": workflows, "sops": SOPS,
                 "runs": runs, "asks": asks, "paused": paused, "running": running,
                 "meter": self.meter(), "pys": bool(pys_path()), "reach": reach.notices(self.state)}

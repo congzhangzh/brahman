@@ -222,10 +222,16 @@ def _save(state: Path, story: dict) -> None:
     p = _dir(state) / f"{story['id']}.json"
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(story, ensure_ascii=False, indent=1), encoding="utf-8")
+    try:
+        os.chmod(tmp, 0o600)  # the owner's only, whatever the umask (a super-private story's detail lives here)
+    except OSError:
+        pass
     tmp.replace(p)
 
 
 def all_stories(state: Path) -> list[dict]:
+    """Every story, at every privacy level: for the buddy's own work (numbering, waking, finding a
+    card's story). A surface that shows stories to anyone uses shown() (the guard test checks)."""
     out = []
     for p in _dir(state).glob("*.json"):
         if p.stem.isdigit():
@@ -233,40 +239,56 @@ def all_stories(state: Path) -> list[dict]:
     return sorted(out, key=lambda t: t["id"])
 
 
+def shown(state: Path, view: str | None = None) -> list[dict]:
+    """The stories a surface may show in this view mode (privacy.ceiling by default: the running
+    server's): the one reader for every surface that shows stories (the page, the chats, the Lark
+    table, the team card, /short, the stale stories' post)."""
+    from . import privacy
+    view = privacy.ceiling(state) if view is None else view
+    return [s for s in all_stories(state) if privacy.shown(s, view)]
+
+
 def start(state: Path, channels: list[Channel], chats: list[str], title: str, marks: list[str],
           *, who: str = "", note: str = "", parent: str = "", by: dict | None = None,
-          team: str = "") -> dict:
+          team: str = "", super_private: bool = False) -> dict:
     """A new story. parent: "12:build" (or "12:build:mac", "12:build:2" for a loop's round)
     makes it a child of that step of story 12; the rules (one level, one child per step, a
     running parent) raise ValueError before anything is written. team: the team(s) of the
-    session that starts it (teams.of_session), shown beside `who`."""
+    session that starts it (teams.of_session), shown beside `who`. super_private: the third
+    privacy level (privacy.py), never lowered; a child of a super-private story is one too, and a
+    super-private story can't be a part of one that isn't (its title would be on that card)."""
     if not parent:
-        story = _new(state, chats, title, marks, who, note, by=by, team=team)
+        story = _new(state, chats, title, marks, who, note, by=by, team=team, super_private=super_private)
     else:
         with _locked(state, str(_parent_number(parent))):  # parent's lock, then "next": never the other way
             p, m, k = _parent_ref(state, parent)
+            if super_private and not p.get("super"):
+                raise ValueError(t("short.super.part", n=p["id"]))
+            super_private = bool(p.get("super"))
             fan = m.get("fan")
             where = {"branch": fan["branches"][k]["name"]} if fan else {"round": None if k is None else k + 1}
-            story = _new(state, chats, title, marks, who, note, by=by, team=team, parent=
+            story = _new(state, chats, title, marks, who, note, by=by, team=team, super_private=super_private, parent=
                          {"story": p["id"], "step": m["name"], **where, "title": p["title"], "label": _label(m, k)})
             _slot(m, k)["child"] = _snapshot(story)
             _mark(p, m["name"], "doing", round=None if fan or k is None or m["loop"].get("open") else k + 1,
                   branch=where.get("branch"))
             _event(p, t("short.ev.child", n=story["id"], step=_label(m, k), title=title))
-            _show(channels, p.get("chats") or list(p["copies"]), p)
+            if _show(channels, p.get("chats") or list(p["copies"]), p, state):
+                p["undrawn"] = True
             _save(state, p)
     n = story["id"]
     with _locked(state, str(n)):
-        _show(channels, chats, story)
-        _undrawn(story, channels)
+        _undrawn(story, channels, _show(channels, chats, story, state))
         _save(state, story)
     return story
 
 
-def _undrawn(story: dict, channels: list[Channel]) -> None:
-    """A change made with no channel (a session behind the gate holds no chat token) leaves the
-    card to `buddy serve`: redraw() draws it there."""
-    if channels:
+def _undrawn(story: dict, channels: list[Channel], deferred: bool = False) -> None:
+    """A change made with no channel (a session behind the gate holds no chat token), or one
+    whose card _show() left to the server, leaves the card to `buddy serve`: redraw() draws it there."""
+    if deferred and story.get("chats"):
+        story["undrawn"] = True
+    elif channels:
         story.pop("undrawn", None)
     elif story.get("chats"):
         story["undrawn"] = True
@@ -411,11 +433,13 @@ def start_drawer(state: Path, channels: list[Channel], every: float = 5) -> None
 
 
 def _new(state: Path, chats: list[str], title: str, marks: list[str], who: str, note: str,
-         parent: dict | None = None, by: dict | None = None, team: str = "") -> dict:
+         parent: dict | None = None, by: dict | None = None, team: str = "", super_private: bool = False) -> dict:
     with _locked(state, "next"):
         n = max([t["id"] for t in all_stories(state)] or [0]) + 1
         story = {"id": n, "title": title, "who": who, "started": _now(), "ended": None,
                  "status": "running", "marks": [], "events": [], "chats": chats, "copies": {}}
+        if super_private:  # before the first save: the marker never sees it (privacy.tag)
+            story.update({"super": True, "private": True, "private_by": "hand"})
         if parent:
             story["parent"] = parent
         if team:
@@ -772,8 +796,7 @@ def _change(state: Path, channels: list[Channel], number: int, fn, show: bool = 
             return story
         _ids(story)
         if show:
-            _show(channels, story.get("chats") or list(story["copies"]), story)
-            _undrawn(story, channels)
+            _undrawn(story, channels, _show(channels, story.get("chats") or list(story["copies"]), story, state))
         _save(state, story)
     if show and story.get("parent"):  # outside the child's lock: the parent's is taken next
         _sync_parent(state, channels, story)
@@ -1198,10 +1221,23 @@ def _questions(story: dict) -> list[str]:
     return out
 
 
-def _show(channels: list[Channel], chats: list[str], story: dict) -> None:
+PUSHED = ("webpush:", "events:", "apns:")  # pseudo-chats: an event each time, no card to edit
+
+
+def _show(channels: list[Channel], chats: list[str], story: dict, state: Path | None) -> bool:
     """Post the card where it is not yet, change it where it is. Called under the story's
-    lock, so two sessions marking at once cannot leave the older state on the card."""
+    lock, so two sessions marking at once cannot leave the older state on the card. A story
+    above the view mode (privacy.ceiling) gets no card and no event: the cards it already has
+    are edited to one closed line, once (the owner's answer A(b): the chats follow the mode).
+    True: left to `buddy serve` (no server's mode is known here, so nothing is closed by guess)."""
+    from . import privacy
     from .events import with_stream  # a story from before the event stream reaches it too
+    if not privacy.shown(story, privacy.ceiling(state)):
+        if privacy.served(state) is None:  # no server's mode known here: withhold, close nothing;
+            return True                    # buddy serve's drawer draws it in its own mode (undrawn)
+        _close(channels, story)
+        return False
+    story.pop("closed", None)
     for chat in with_stream(chats):
         ch = next((c for c in channels if c.owns(chat)), None)
         if ch is None or not hasattr(ch, "track"):
@@ -1211,6 +1247,24 @@ def _show(channels: list[Channel], chats: list[str], story: dict) -> None:
                           buttons=buttons(story))
         if handle:
             story["copies"][chat] = handle
+    return False
+
+
+def _close(channels: list[Channel], story: dict) -> None:
+    """The cards of a story above the view mode: each edited to one closed line, no title, no
+    number, no button (a phone's lock screen and the chat apps' clouds see nothing of it)."""
+    from . import notify
+    done = set(story.get("closed", []))
+    for chat, handle in list(story["copies"].items()):
+        if chat in done or chat.startswith(PUSHED) or not handle or handle == notify.QUIET:
+            continue
+        ch = next((c for c in channels if c.owns(chat)), None)
+        if ch is None or not hasattr(ch, "track"):
+            continue
+        if ch.track(chat, t("short.closed"), title=t("short.closed"), handle=handle, done=True, buttons=[]):
+            done.add(chat)
+    if done:
+        story["closed"] = sorted(done)
 
 
 def buttons(story: dict) -> list[tuple[str, str]]:
@@ -1226,19 +1280,20 @@ def buttons(story: dict) -> list[tuple[str, str]]:
             + [(t("btn.reply"), f"short:{n}:reply")])
 
 
-def board(state: Path, everything: bool = False) -> str:
-    """The open short stories (or all), one line each, for /short and `buddy short list`."""
-    ts = [s for s in all_stories(state) if everything or s["status"] == "running"]
+def board(state: Path, everything: bool = False, view: str | None = None) -> str:
+    """The open short stories (or all), one line each, for /short and `buddy short list`: those the
+    view mode shows (privacy.ceiling by default; a terminal passes "super-private")."""
+    ts = [s for s in shown(state, view) if everything or s["status"] == "running"]
     if not ts:
         return t("short.none_running") if not everything else t("short.none")
-    shown = {s["id"] for s in ts}
+    listed = {s["id"] for s in ts}
     under = {}  # a child is listed under its parent when the parent is listed too
     for s in ts:
-        if (up := s.get("parent")) and up["story"] in shown:
+        if (up := s.get("parent")) and up["story"] in listed:
             under.setdefault(up["story"], []).append(s)
     out = []
     for s in ts:
-        if (up := s.get("parent")) and up["story"] in shown:
+        if (up := s.get("parent")) and up["story"] in listed:
             continue
         out.append(_board_line(s))
         out += [INDENT + "↳ " + _board_line(c) for c in under.get(s["id"], [])]

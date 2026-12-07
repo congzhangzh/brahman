@@ -23,7 +23,7 @@ class ShortStory:
         return {"/short": (t("short.help"), self.markdown)}
 
     def stories(self) -> list[dict]:
-        return shorts.all_stories(self.state_dir)
+        return shorts.shown(self.state_dir)
 
     def workflow(self) -> dict:
         """Its row in the workbench's level 1: the family is the workflow."""
@@ -40,7 +40,7 @@ class ShortStory:
         since = time.time() - days * 86400 if days is not None else None
         out = []
         self._members = (teams.sessions_to_members(self.state_dir), teams.team_index(self.state_dir))
-        for s in reversed(shorts.all_stories(self.state_dir)):
+        for s in reversed(shorts.shown(self.state_dir)):  # the view mode's (privacy.ceiling)
             t0 = time.mktime(time.strptime(s["started"][:19], LOCAL))
             if since is not None and s["status"] != "running" and t0 < since:
                 continue
@@ -50,9 +50,15 @@ class ShortStory:
 
     def detail(self, key: str) -> dict | None:
         """One story as a whole run, for the page when a light tile is picked."""
-        s = shorts.load(self.state_dir, int(key)) if key.isdigit() else None
+        s = self._shown(key)
         self._members = (teams.sessions_to_members(self.state_dir), teams.team_index(self.state_dir))
         return self._run(s) if s else None
+
+    def _shown(self, key: str) -> dict | None:
+        """Story `key` when the view mode shows it, else None (as if it weren't there)."""
+        from ... import privacy
+        s = shorts.load(self.state_dir, int(key)) if key.isdigit() else None
+        return s if privacy.shown(s, privacy.ceiling(self.state_dir)) else None
 
     def _tile(self, s: dict) -> dict:
         run = self._run(s, card=False)
@@ -95,6 +101,8 @@ class ShortStory:
         number, _, text = arg.partition(" ")
         if number.isdigit() and text.strip():  # no sender here: the chat it came from is unknown
             n, text = int(number), text.strip()
+            if self._shown(str(n)) is None:  # above the view mode: as if it weren't there
+                return t("short.no_such", n=n)
             s = (shorts.ask_stop(self.state_dir, self.channels, n, where="chat") if text == "stop"
                  else shorts.reply(self.state_dir, self.channels, n, text, where="chat"))
             if s is None:
@@ -103,6 +111,6 @@ class ShortStory:
                 return t("short.ended", n=n)
             return t("short.stop_sent", n=n) if text == "stop" else t("short.sent", n=n)
         if arg.isdigit():
-            s = shorts.load(self.state_dir, int(arg))
+            s = self._shown(arg)
             return f"**{shorts.title(s)}**\n\n{shorts.markdown(s)}" if s else t("short.no_such", n=arg)
         return shorts.board(self.state_dir, everything=(arg == "all"))

@@ -376,6 +376,9 @@ Anything else goes to Claude Code, in the same session as your last message in t
     "short.started_by": ("started by {who}", "由{who}发起"),
     "short.a_session": ("a session", "某个会话"),
     "short.no_such": ("No short story #{n}.", "没有短篇故事 #{n}。"),
+    "short.closed": ("🔒 closed", "🔒 已关闭"),
+    "short.super.part": ("#{n} is not super-private: a part of it can't be (its title would be on #{n}'s card)",
+                         "#{n} 不是超级私密的：它的子故事也不能是（标题会出现在 #{n} 的卡片上）"),
     "notify.private_story": ("🔒 A private story changed", "🔒 一个私密故事有了变化"),
     "notify.private_team": ("🔒 A private team changed", "🔒 一个私密团队有了变化"),
     "team.title": ("👥 Team {team}", "👥 团队 {team}"),
@@ -887,6 +890,12 @@ Anything else goes to Claude Code, in the same session as your last message in t
     "page.tab.chat": ("Chat", "聊天"),
     "page.tab.setup": ('Setup', '设置'),
     "page.view.off": ("🔒 private shown", "🔒 显示私密"),
+    "page.smode.public": ("🌐 public only", "🌐 仅公开"),
+    "page.smode.private": ("🔒 includes private", "🔒 含私密"),
+    "page.smode.super-private": ("🔐 includes super-private", "🔐 含超级私密"),
+    "page.smode.title": ("The server's view mode, fixed when `buddy serve` started (--view or BUDDY_VIEW): "
+                         "nothing on this page can widen it", "服务器的视图模式，在 `buddy serve` 启动时固定"
+                         "（--view 或 BUDDY_VIEW）：页面上的任何操作都不能放宽它"),
     "page.view.on": ("📢 public view", "📢 公开视图"),
     "page.view.title": ("Public view, for a screen recording: this browser hides private stories, their chat "
                         "cards, the chat from before it, and Setup, for 3 hours. Mark a story by hand: "
