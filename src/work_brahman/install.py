@@ -104,11 +104,11 @@ TOML = """\
 # Written by `buddy init` on {date}. Every setting: buddy.example.toml in the repository.
 # Secrets never go here: they are in .env, next to this file.
 
-workspace = "{workspace}"   # where chat turns run
-domain = "{domain}"         # FEISHU_APP_ID's platform: "lark" (open.larksuite.com) or "feishu" (open.feishu.cn)
+workspace = {workspace}   # where chat turns run
+domain = {domain}         # FEISHU_APP_ID's platform: "lark" (open.larksuite.com) or "feishu" (open.feishu.cn)
 
 [buddy]
-language = "{language}"     # "zh-CN" or "en": what the buddy says in the chats and on the page
+language = {language}     # "zh-CN" or "en": what the buddy says in the chats and on the page
 
 [claude]
 # Headless Claude Code cannot ask for approval: a tool this list (and your Claude Code
@@ -137,6 +137,18 @@ chats = []
 [web]
 port = {port}
 """
+
+
+_TOML_ESC = {"\\": "\\\\", '"': '\\"', "\b": "\\b", "\t": "\\t", "\n": "\\n", "\f": "\\f", "\r": "\\r"}
+
+
+def toml_str(value) -> str:
+    """A value as a TOML basic string, quoted and escaped: a Windows path's backslashes
+    (C:\\code\\x) written raw were read back as escapes and broke buddy.toml (2026-12-07),
+    and a quote or a control character would too. Every string buddy init, allow and config
+    write into buddy.toml goes through here."""
+    return '"' + "".join(_TOML_ESC.get(c) or (f"\\u{ord(c):04X}" if ord(c) < 0x20 or ord(c) == 0x7F else c)
+                         for c in str(value)) + '"'
 
 
 def config_path(arg: str | None) -> Path:
@@ -248,10 +260,10 @@ def init(args) -> int:
     first, second = ((feishu_id, feishu_secret), (lark_id, lark_secret)) if feishu_id else ((lark_id, lark_secret), (None, ""))
     _folder(path.parent)
     kept = [str(_keep(p)) for p in (path, env) if p.exists()]
-    toml = TOML.format(date=time.strftime("%Y-%m-%d"), workspace=workspace, domain=domain,
-                       language=language, port=args.port)
+    toml = TOML.format(date=time.strftime("%Y-%m-%d"), workspace=toml_str(workspace), domain=toml_str(domain),
+                       language=toml_str(language), port=int(args.port))
     if scan_chats:
-        toml = toml.replace("\nchats = []", "\nchats = [" + ", ".join(f'"{c}"' for c in scan_chats) + "]", 1)
+        toml = toml.replace("\nchats = []", "\nchats = [" + ", ".join(toml_str(c) for c in scan_chats) + "]", 1)
     path.write_text(toml, encoding="utf-8")
     secrets = [f"TELEGRAM_BOT_TOKEN={token or ''}",
                f"FEISHU_APP_ID={first[0] or ''}", f"FEISHU_APP_SECRET={first[1] or ''}",
@@ -336,7 +348,7 @@ def allow(args) -> int:
     toml = path.read_text(encoding="utf-8")
     if chat and chat not in toml:
         new, n = re.subn(r"^chats = \[(.*)\]$",
-                         lambda m: f"chats = [{m[1] + ', ' if m[1].strip() else ''}\"{chat}\"]",
+                         lambda m: f"chats = [{m[1] + ', ' if m[1].strip() else ''}{toml_str(chat)}]",
                          toml, count=1, flags=re.M)
         if n:
             path.write_text(new, encoding="utf-8")

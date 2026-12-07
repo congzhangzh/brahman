@@ -128,6 +128,19 @@ jobs:
             grep -q "start here" "$l/out" && test "$(cat "$l/rc")" = 0
           fi
           { "$b" _launch nothing 2>&1 || true; } | grep -q "no launcher 'nothing'"
+          # a Windows workspace reads back (until 20261207.4 init wrote it raw, "Unescaped '\'" / "Invalid hex value");
+          # `buddy config` with no input reads buddy.toml with the real parser and lists the workspace
+          wcfg="$RUNNER_TEMP/winws/buddy.toml"
+          "$b" -c "$wcfg" init --yes --telegram-token 0:x --language en --workspace 'C:\Users\a b\"q"\x' > /dev/null
+          "$b" -c "$wcfg" config --offline < /dev/null > "$RUNNER_TEMP/winws/config.out" 2>&1 || true
+          grep -qF 'workspace  C:\Users\a b\"q"\x' "$RUNNER_TEMP/winws/config.out"
+          # the QR step loads only the SDK's registration module inside the executable: through a dead proxy it says
+          # "could not reach" (exit 2), never "Loading the Feishu/Lark kit" (the whole SDK, the slow fallback)
+          scfg="$RUNNER_TEMP/scan/buddy.toml"
+          HTTPS_PROXY=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 NO_PROXY= no_proxy= \
+            "$b" -c "$scfg" init --yes --feishu-scan --language en > "$RUNNER_TEMP/scan.out" 2>&1 && exit 1 || true
+          grep -q "could not reach Feishu" "$RUNNER_TEMP/scan.out"
+          if grep -q "Loading the Feishu/Lark kit\|Traceback" "$RUNNER_TEMP/scan.out"; then exit 1; fi  # `! grep` never fails under -e
           # a scheduled job's command, as the scheduler starts it: the buddy's own (`buddy -c <config> job <name>`)
           { "$b" -c "$cfg" job nosuch 2>&1 || true; } | grep -q "no job 'nosuch'"
       - name: The wheel on this OS, as uv installs it

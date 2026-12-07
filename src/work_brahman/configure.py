@@ -131,8 +131,7 @@ def _env_set(text: str, values: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _q(value: str) -> str:
-    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+_q = install.toml_str  # control characters too (a newline in a value broke the file)
 
 
 def save(path: Path, s: dict, before: dict) -> list[str]:

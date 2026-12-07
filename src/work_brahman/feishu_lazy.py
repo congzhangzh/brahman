@@ -14,6 +14,23 @@ importing it from feishu.py loaded the whole SDK for one small JSON file (2026-1
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
+
+KIT_LINE = "Loading the Feishu/Lark kit (the first time on Windows can take a minute)…"
+say_loading: Callable[[str], None] | None = None  # set by buddy serve: KIT_LINE before the slow first load
+_said = False
+
+
+def loading_kit() -> None:
+    """Call before a load of Lark's whole SDK: says KIT_LINE once, when this process asked for it
+    (buddy serve) and the SDK isn't loaded yet, so a slow first load (a minute or more on Windows
+    with Defender scanning a one-file unpack) never looks like a hang (2026-12-07)."""
+    global _said
+    import sys
+    if say_loading is None or _said or "lark_oapi" in sys.modules:
+        return
+    _said = True
+    say_loading(KIT_LINE)
 
 
 def _threads_file():
@@ -61,6 +78,7 @@ class LazyFeishu:
 
     def _get(self):
         if self._real is None:
+            loading_kit()
             from .feishu import Feishu
             app_id, secret, domain, prefix = self._args
             real = Feishu(app_id, secret, domain, prefix=prefix)

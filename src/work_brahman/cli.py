@@ -1128,6 +1128,8 @@ def main() -> int:
             channels.append(notify.Quiet(chat, notify.mode(cfg, "web"), "web"))  # [notify] web; the page keeps chat itself
             linked.chats.append(CHAT)
             allowed.add(CHAT)  # the person at this machine; the server only listens on 127.0.0.1
+        from . import feishu_lazy  # the long connection loads Lark's whole SDK: a line first, never silent
+        feishu_lazy.say_loading = lambda line: print(line, file=sys.stderr, flush=True)
         # Every child under one umbrella (procs.py, specs/umbrella.md): a restart kills none
         if procs.configure(state):
             log.info("children run as units in %s; %d old run folders dropped", procs.SLICE, procs.clean())
@@ -1163,6 +1165,7 @@ def main() -> int:
         if adopted:
             log.info("adopted %d runs from the last instance: %s", len(adopted), ", ".join(adopted))
         if "bitable" in cfg and os.environ.get("FEISHU_APP_ID"):  # the Lark Base workbench
+            feishu_lazy.loading_kit()
             from .bitable import Bitable
             Bitable(os.environ["FEISHU_APP_ID"], os.environ["FEISHU_APP_SECRET"],
                     feishu_domain(cfg), state, cfg).start()

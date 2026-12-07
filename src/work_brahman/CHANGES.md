@@ -5,7 +5,26 @@ once, at the first start of a new version (following `[notify]`).
 
 ## Unreleased
 
-## 20261207.3
+## 20261207.6
+
+(Built first as 20261207.5, which stopped before it was published, at a privacy check on an example
+in the code's own text; these changes ship as 20261207.6.)
+
+- **`buddy init` with a Windows workspace**: a folder such as `D:\code\project` broke the settings file it wrote,
+  and the buddy could not start. Every setting `init` and `allow` write is now written so it reads back exactly as
+  given.
+- **The QR step of `buddy init` no longer looks frozen**: scanning a QR code to make the Feishu/Lark app first loaded
+  the whole Feishu/Lark kit, which can take a minute or more on Windows, with nothing on the screen. It now loads only
+  the small part it needs and shows the QR code at once; if that ever fails, it says it is loading the kit first.
+- **`buddy serve` says when it loads the Feishu/Lark kit**: the first start with a Feishu or Lark app could sit
+  silent for a minute on Windows while the kit loaded. It now prints a line first, so it never looks hung.
+- **The QR step without a network**: when Feishu or Lark could not be reached (no network, a proxy), `buddy init`
+  ended with a long error trace. It now says it could not reach them and that you can type the App ID and Secret.
+
+## 20261207.4
+
+(Built first as 20261207.3, which stopped at its test round on a fault in a release test, not in the buddy; the
+20261207.4 package itself still lists these changes under 20261207.3.)
 
 - **Chat replies from the Linux executable running as a service**: with a systemd user manager, the buddy runs
   every child (each chat turn of Claude or Codex, each job) as a unit, and in the standalone executable that unit
