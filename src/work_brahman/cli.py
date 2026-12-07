@@ -805,9 +805,11 @@ def main() -> int:
     t = msub.add_parser("book-tail", help="after a crash: the transcript after the book's last save, as a short "
                                           "draft in ~/.cache/rm/briefs/ for the successor (no model)")
     t.add_argument("name", help="the member's session name, e.g. freerdp-po-g6")
-    t = msub.add_parser("book-hook", help="Claude Code's SessionStart hook (matcher compact): remind a member to "
-                                          "write its book; install|uninstall it in ~/.claude/settings.json")
-    t.add_argument("what", nargs="?", choices=["install", "uninstall"])
+    t = msub.add_parser("book-hook", help="Claude Code's book hooks for members: none = SessionStart (after a "
+                                          "compaction: the reminder and the book's head), stop = at 40/60/80 %% of "
+                                          "the compaction window write the book, precompact = the draft and what "
+                                          "the summary keeps; install|uninstall all three in ~/.claude/settings.json")
+    t.add_argument("what", nargs="?", choices=["install", "uninstall", "stop", "precompact"])
     t.add_argument("--settings", default=str(Path.home() / ".claude" / "settings.json"))
     t = msub.add_parser("setup", help="install the team rule (names, window titles, generations): "
                                       "~/.claude/rules/brahman-team.md, and a managed block in "
@@ -996,11 +998,12 @@ def main() -> int:
             print(books.show(state, due_only=args.due))
         elif args.action == "book-tail":
             print(books.write_tail(state, args.name))
-        elif args.what:
+        elif args.what in ("install", "uninstall"):
             print(books.install(Path(args.settings).expanduser(), remove=args.what == "uninstall"))
-        else:  # the hook itself: never break the session over it
+        else:  # a hook itself: never break the session over it (nothing printed, exit 0)
             try:
-                out = books.hook(json.loads(sys.stdin.read() or "{}"))
+                run = {"stop": books.stop, "precompact": books.precompact}.get(args.what or "", books.hook)
+                out = run(json.loads(sys.stdin.buffer.read().decode("utf-8", "replace") or "{}"), state)
             except Exception:  # noqa: BLE001
                 out = ""
             if out:

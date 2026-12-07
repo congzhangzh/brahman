@@ -5,6 +5,15 @@ once, at the first start of a new version (following `[notify]`).
 
 ## Unreleased
 
+## 20261207.7
+
+- **Team members write their books before a compaction, and read them after**: `buddy team book-hook install` now
+  sets up three hooks together. When a member's context passes 40 %, 60 % and 80 % of what Claude Code compacts at,
+  it is asked once to write its book while it still remembers; just before a compaction a script saves a draft of
+  what the book is missing and tells the summary what to keep; after it, the member gets the top of its book back
+  (its newest chapters and standing notes), picked by a script. Run `buddy team book-hook install` again to get all
+  three.
+
 ## 20261207.6
 
 (Built first as 20261207.5, which stopped before it was published, at a privacy check on an example

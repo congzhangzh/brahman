@@ -123,8 +123,22 @@ write some, and to make the new member to adjust it"):
   whose ctx is ≥ 40 % or whose compactions are ≥ 4 (just before the too-old line). The RM runs it and tells each
   of its members due one line: save your book. The chief's rounds run it too and, since the chief talks only to a
   team's PO or RM, tell the RM which of its members are due (and a due PO or RM itself).
-- **After a compaction:** the `book-hook` (Claude Code's SessionStart, matcher `compact`; `buddy team book-hook
-  install`) tells a member's session to write its book before going on: a year has passed.
+- **Before a compaction, while it is warm** (the owner, 2026-12-07: "better to write book first, and after compaction,
+  read the head part, which get context by a heuristic script"): three Claude Code hooks, installed and removed together
+  with `buddy team book-hook install` (or `uninstall`; a dated copy of settings.json each time). All three are scripts,
+  no model, and a hook that fails says nothing and lets the session go on.
+  - **Stop:** when a member's context passes 40 %, 60 % and 80 % of the compaction window (the size Claude Code compacts
+    at, 400K tokens unless `CLAUDE_CODE_AUTO_COMPACT_WINDOW` says otherwise), the member is asked once per mark to write
+    its book now, before it goes idle; not if the book was saved since it passed that mark. After a compaction the marks
+    ask again.
+  - **PreCompact:** just before the compaction, while the whole transcript is still there, the `book-tail` draft is
+    written (`~/.cache/rm/briefs/<date>-<name>-precompact.vN.md`, never over an older one), and the summary is told to
+    keep the member's name, its book's path, the open work and the owner's last words.
+  - **After a compaction** (SessionStart, matcher `compact`): the reminder that a year has passed, then **the head of
+    the book**, picked by a script: the title, the top chapters until a history chapter (so keep the newest chapter on
+    top of the book), the standing lines from the rest (Open, Waiting, Blocked, Next, Trap, Rule, Lesson) and the
+    draft's owner's words; under 9,000 characters. The member reads the rest of its book when it needs it, and folds
+    the draft in.
 - **On exit:** a member writes its book before `/exit`; the RM or the chief closes a member only when `books` shows
   its book newer than its last work.
 - **After a crash** (or a stop without a book): `buddy team book-tail <name>` reads the old transcript by script (no
