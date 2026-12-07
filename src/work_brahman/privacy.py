@@ -71,21 +71,38 @@ def words() -> list[str]:
     return [str(w) for w in ((notify.config().get("privacy") or {}).get("words") or [])]
 
 
-def marker() -> tuple[list[str], str]:
-    """(the command, its name for private_by): the owner's own first, else the sample."""
+def marker() -> tuple[list[str] | None, str]:
+    """(the command, its name for private_by): the owner's own first, else the sample. In a one-file
+    executable (PyInstaller: sys.frozen) sys.executable is the buddy itself, not a Python, so
+    `buddy -I … privacy_mark.py` exits 2 and every story came out private: there the sample runs in this
+    process (command None)."""
     home = Path.home()
     path = os.pathsep.join([os.environ.get("PATH", ""), str(home / "bin"), str(home / ".local" / "bin")])
     own = shutil.which(NAME, path=path)
     if own:
         return [own], own.replace(str(home), "~", 1)
+    if getattr(sys, "frozen", False):
+        return None, "sample"
     return [sys.executable, "-I", "-X", "utf8", str(SAMPLE)], "sample"
+
+
+def sample():
+    """The shipped sample marker as a module: imported by name, so a one-file build bundles it (its
+    --collect-data leaves .py files out, so SAMPLE is no file there)."""
+    from . import privacy_mark
+    return privacy_mark
 
 
 def judge(kind: str, story: dict, extra: list[str] | None = None) -> tuple[bool, str]:
     """(private, who said so). Fail closed: anything but a clear "public" is private."""
     cmd, who = marker()
-    payload = {"kind": kind, "text": text_of(kind, story), "words": extra if extra is not None else words(),
-               "story": story}
+    text, said_words = text_of(kind, story), extra if extra is not None else words()
+    if cmd is None:  # the sample in this process: the same rules, the same fail-closed answer
+        try:
+            return bool(sample().why(text, list(said_words))), who
+        except Exception as e:  # noqa: BLE001: any failure of the rules means private
+            return True, f"{who} (failed: {type(e).__name__}, so private)"
+    payload = {"kind": kind, "text": text, "words": said_words, "story": story}
     try:
         p = _run(cmd, input=json.dumps(payload, ensure_ascii=False), capture_output=True,
                  text=True, timeout=TIMEOUT, encoding="utf-8", errors="replace",
@@ -269,16 +286,7 @@ def scrub(o):
 def leaks(o) -> str:
     """The sample marker's verdict on everything a public answer would carry ("" when clean): a run that
     still holds a home path, this machine's name, an IP, an e-mail or a chat id is not sent at all."""
-    global _sample
-    if _sample is None:
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("brahman_privacy_sample", SAMPLE)
-        _sample = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(_sample)
-    return _sample.why(json.dumps(o, ensure_ascii=False), words())
-
-
-_sample = None
+    return sample().why(json.dumps(o, ensure_ascii=False), words())
 
 
 # ---- super-private, and the server's view mode (the owner, 2026-12-06) ----------------------------

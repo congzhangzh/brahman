@@ -5,7 +5,7 @@ once, at the first start of a new version (following `[notify]`).
 
 ## Unreleased
 
-## 20261207.1
+## 20261207.2
 
 - **Before you upgrade:** with no view mode set, the buddy now shows public stories only, on the page and in the chats.
   To keep seeing private stories as before, start it with `--view private` (or `BUDDY_VIEW=private` in its service).
@@ -35,6 +35,11 @@ once, at the first start of a new version (following `[notify]`).
   CI runs, more than one release round per team, books due). The CI repos come from your own
   `~/.config/brahman/chief-ci-repos.txt`; the chief's log goes to `$CHIEF_ROUNDS_DIR` (default
   `~/.local/state/chief-rounds`).
+- **The standalone executables marked every story private** (Linux, Windows, macOS): the shipped privacy rules could
+  not run inside a one-file build, and a rule that fails counts as private, so with the new public-only default
+  `buddy short list`, the page and the chats showed no stories. The executables now run the same rules inside the
+  buddy; your own `brahman-privacy-mark` is used as before. `buddy doctor` now runs the privacy marker once and
+  says plainly when it fails (every story would be private) or calls even a plain text private.
 
 ## 20261205.2
 

@@ -520,6 +520,22 @@ def all_checks(path: Path, *, offline: bool = False, name: str = "buddy", peers:
     return rows
 
 
+def privacy_row() -> tuple:
+    """The privacy marker, run once on a plain text: a marker that fails makes every story private, and
+    with the public-only default they then vanish from the list, the page and the chats (20261207.1's
+    one-file builds), so that is said here, never silently."""
+    from . import privacy
+    private, who = privacy.judge("short", {"title": "release 1.0: tests green"}, [])
+    if "(failed:" in who:
+        return (False, f"privacy marker {who}: every story will be private (hidden in the public view)",
+                "report it: the shipped sample marker should never fail" if who.startswith("sample")
+                else f"fix or remove your own {privacy.NAME}")
+    if private:
+        return (None, f"privacy marker {who}: says private even for a plain text, so every story will be private",
+                f"check the rules in {who}")
+    return (True, f"privacy marker: {who}" + (" (the shipped rules)" if who == "sample" else ""))
+
+
 def checks(path: Path, *, offline: bool = False, name: str = "buddy", early=None) -> list[tuple]:
     """(ok, what, how to fix): ok is True, None (off, or worth fixing) or False (can't run)."""
     load_env(path)
@@ -554,6 +570,7 @@ def checks(path: Path, *, offline: bool = False, name: str = "buddy", early=None
     if first == "Lark" and second:
         row(False, "two Lark apps: FEISHU_APP_ID is on domain = \"lark\" and LARK_APP_ID is set",
             'set domain = "feishu" in buddy.toml if FEISHU_APP_ID is a Feishu (China) app')
+    row(*privacy_row())
     net = []  # the checks that need the network: run last, side by side, under one budget (network())
 
     def tg_rows(row):
