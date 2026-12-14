@@ -28,6 +28,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -108,8 +109,30 @@ def alive(pid: int) -> bool:
         k.CloseHandle(h)
 
 
-def peer_uid(client_port: int, server_port: int) -> int | None:
-    """The uid that owns the client end of a loopback connection (Linux), else None."""
+def _proc_ip(field: str):
+    """An address as /proc/net/tcp{,6} writes it (hex, each 32-bit word in host order) → ipaddress, or None."""
+    import ipaddress
+    try:
+        raw = bytes.fromhex(field.rsplit(":", 1)[0])
+        if sys.byteorder == "little":
+            raw = b"".join(raw[i:i + 4][::-1] for i in range(0, len(raw), 4))
+        a = ipaddress.ip_address(raw)
+    except ValueError:
+        return None
+    return getattr(a, "ipv4_mapped", None) or a
+
+
+def peer_uid(client_port: int, server_port: int, client_ip: str | None = None) -> int | None:
+    """The uid that owns the client end of a connection made on this machine (Linux), else None. With client_ip,
+    the client end's address must match too (a connection from another machine has no such end: None)."""
+    import ipaddress
+    want = None
+    if client_ip is not None:
+        try:
+            want = ipaddress.ip_address(client_ip.split("%")[0])
+        except ValueError:
+            return None
+        want = getattr(want, "ipv4_mapped", None) or want
     for table in ("/proc/net/tcp", "/proc/net/tcp6"):
         try:
             lines = Path(table).read_text(encoding="utf-8").splitlines()[1:]
@@ -119,6 +142,8 @@ def peer_uid(client_port: int, server_port: int) -> int | None:
             f = line.split()  # sl local rem st tx:rx tr:when retrnsmt uid ...
             try:
                 if int(f[1].rsplit(":", 1)[1], 16) == client_port and int(f[2].rsplit(":", 1)[1], 16) == server_port:
+                    if want is not None and _proc_ip(f[1]) != want:
+                        continue
                     return int(f[7])
             except (IndexError, ValueError):
                 continue

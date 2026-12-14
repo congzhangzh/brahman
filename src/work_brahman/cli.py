@@ -151,6 +151,13 @@ def _start_notes(state: Path, channels: list, chats: list[str], w, port) -> None
             loopback6_notice(state, channels, chats, w.server, int(port))
         except Exception:  # noqa: BLE001 - a notice never stops the buddy
             log.exception("the [::1] notice failed")
+        try:  # [web] mesh / lan (weblisten.py): an entry not bound at start is said once; a late one when it binds
+            w.tell = lambda md: post_all(channels, chats, md, title="buddy")
+            if w.listen and (missing := w.listen.not_bound()):
+                post_all(channels, chats, text.t("web.listen_not", rows="\n".join(
+                    f"- {e.name()}: {e.state}, {e.why}" for e in missing)), title="buddy")
+        except Exception:  # noqa: BLE001 - a notice never stops the buddy
+            log.exception("the listed addresses' notice failed")
 
 
 def _short(args, state: Path, channels: list, chats: list[str]) -> int:

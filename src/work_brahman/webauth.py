@@ -1,8 +1,9 @@
 """Who may use the workbench: the key slots, the one way in (the owner, 2026-11-26: "yes, remove the web token and
 web hosts").
 
-The workbench binds the loopbacks only (127.0.0.1 and ::1) and answers only a loopback Host name; a request from
-another user on the machine is refused (web._owner). Every request but the public files needs the owner's login:
+The workbench binds the loopbacks (127.0.0.1 and ::1) and answers only a loopback Host name there; a request from
+another user on the machine is refused (web._owner). The [web] mesh / lan addresses the owner lists are
+weblisten.py's (their own prefix and Host checks). Every request but the public files needs the owner's login:
 
 - **The key slots** ("allow multikey? … key with name so it can be noted, like zfs keyslots"):
   ~/.config/brahman/owner.d/<name>.sha256, one per device or browser, made by `buddy auth new --append <name>` (or a
@@ -13,6 +14,10 @@ another user on the machine is refused (web._owner). Every request but the publi
   removed ends its cookies, no other. HttpOnly, SameSite=Lax (a notification's click is a navigation, so Strict
   would drop it; POSTs still need X-Buddy, which no other site can send).
 - **No slot: closed** (fail closed): the page says what to run, and nothing else is answered.
+- **Login off** (login_off; the owner, 2026-12-07: "One switch, all parts"): `[web] login = "off"` in buddy.toml,
+  read at each request, opens the workbench, its terminals and the event stream with no slot. Exactly "off";
+  anything else or an unreadable file is login ON. The loopback bind, the Host check, X-Buddy and the same-user
+  check (Linux only) still stand. The page shows a chip; doctor warns.
 - Public: the manifest, the icons and the Service Worker (code and pictures; iOS fetches the manifest without
   cookies), and /api/health's works-or-not.
 - The event stream (events.py) takes the same login; a native client sends its slot's secret as Bearer.
@@ -122,8 +127,45 @@ def owner_cookie_value(h: str) -> str:
 
 
 def required() -> bool:
-    """Every request but the public files needs a secret: always (fail closed)."""
+    """Every request but the public files needs a secret, unless the owner turned the login off (login_off)."""
     return True
+
+
+_off: tuple = ((), False)  # ((path, mtime_ns, size), off) of the last read: one tuple, swapped whole (threads)
+
+
+def login_off(config) -> bool:
+    """[web] login = "off" in this buddy.toml, read now (the owner, 2026-12-07: "One switch, all parts"): the
+    workbench, its terminals and the event stream then answer without a key slot. No restart: the file is read
+    again when its time or size changes. Exactly the string "off" turns it off; any other value, a missing line,
+    a missing, unreadable or half-written file is login ON (fail closed; notify.config() keeps the last good
+    parse on errors, so it is not used here). Still enforced when off: the loopback bind, the Host check, X-Buddy
+    on a POST and Linux's same-user check (web._owner)."""
+    global _off
+    try:
+        p = Path(config)
+        st = p.stat()
+        key = (str(p), st.st_mtime_ns, st.st_size)
+        if _off[0] == key:
+            return _off[1]
+        import tomllib
+        web = tomllib.loads(p.read_text(encoding="utf-8")).get("web")
+        off = isinstance(web, dict) and web.get("login") == "off"
+    except (OSError, ValueError, TypeError):
+        _off = ((), False)
+        return False
+    _off = (key, off)
+    return off
+
+
+def login_value(config) -> object:
+    """[web] login as written (None: no line, or the file unreadable), for doctor's row."""
+    try:
+        import tomllib
+        web = tomllib.loads(Path(config).read_text(encoding="utf-8")).get("web")
+    except (OSError, ValueError):
+        return None
+    return web.get("login") if isinstance(web, dict) else None
 
 
 NO_SLOT = "no key slot yet: run `buddy auth new --append <name>` on this machine"
@@ -257,9 +299,11 @@ button{background:#c9a227;color:#1f1b16;border:0}p{margin:0;color:#aaa;font-size
 </body></html>"""
 
 
-def login_page(next_path: str = "/", bad: bool = False) -> bytes:
+def login_page(next_path: str = "/", bad: bool = False, where: bool = True) -> bytes:
     """The form asks for the owner secret (a key slot's; the owner, 2026-11-25: "one simple shared secret"). No
-    slot yet: no form, only what to run (nothing could get in)."""
+    slot yet: no form, only what to run (nothing could get in). A wrong secret also says which folder this server
+    reads the slots from (where: names only, never a hash), since a slot made by `buddy auth` under another config
+    folder (another XDG_CONFIG_HOME or HOME, or another program's own slots) is the usual reason."""
     import html
     if not owner_on():
         return (LOGIN.split("<form", 1)[0] + f"<p style='max-width:420px;line-height:1.5'><b>brahman workbench</b><br>"
@@ -267,4 +311,6 @@ def login_page(next_path: str = "/", bad: bool = False) -> bytes:
     what = "owner secret"
     ask = "The owner secret: this device's key slot, the same one for every space (buddy auth list)."
     return (LOGIN.replace("{ask}", ask).replace("{what}", what).replace("{next}", html.escape(next_path or "/"))
-            .replace("{bad}", f"<p style='color:#e66'>not the {what}</p>" if bad else "").encode())
+            .replace("{bad}", f"<p style='color:#e66'>not the {what}</p>" + (
+                f"<p>the buddy reads key slots in {html.escape(str(owner_dir()))} (buddy auth list there: "
+                f"{html.escape(', '.join(r['name'] for r in slots()))})</p>" if where else "") if bad else "").encode())

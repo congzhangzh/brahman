@@ -895,6 +895,10 @@ Anything else goes to Claude Code, in the same session as your last message in t
     "page.smode.public": ("🌐 public only", "🌐 仅公开"),
     "page.smode.private": ("🔒 includes private", "🔒 含私密"),
     "page.smode.super-private": ("🔐 includes super-private", "🔐 含超级私密"),
+    "page.loginoff": ("🔓 login off", "🔓 登录已关闭"),
+    "page.loginoff_title": ("[web] login = \"off\" in buddy.toml: the workbench and its terminals ask for no key "
+                            "slot. Still loopback only, and on Linux your own user only", "buddy.toml 里 [web] login = "
+                            "\"off\"：工作台及其终端不再要求密钥槽。仍然只在环回地址上，Linux 上仍只限你自己的用户"),
     "page.smode.title": ("The server's view mode, fixed when `buddy serve` started (--view or BUDDY_VIEW): "
                          "nothing on this page can widen it", "服务器的视图模式，在 `buddy serve` 启动时固定"
                          "（--view 或 BUDDY_VIEW）：页面上的任何操作都不能放宽它"),
@@ -1038,6 +1042,17 @@ Anything else goes to Claude Code, in the same session as your last message in t
                             "the buddy. Open http://127.0.0.1:{port} until it is gone; `buddy doctor` shows it.",
                             "⚠️ 另一个程序占用了 [::1]:{port}，http://localhost:{port} 可能连到它而不是 buddy。"
                             "在它消失之前请用 http://127.0.0.1:{port}；`buddy doctor` 会显示。"),
+    "web.listen_not": ("⚠️ The workbench is not on every address in [web] mesh / lan:\n{rows}\n"
+                       "It still answers on the loopbacks; `buddy doctor` says more.",
+                       "⚠️ 工作台没有监听 [web] mesh / lan 中的每个地址：\n{rows}\n"
+                       "它仍在环回地址上工作；`buddy doctor` 有详情。"),
+    "web.listen_late": ("✅ The workbench is now also on http://{addr}/ ({kind}).",
+                        "✅ 工作台现在也在 http://{addr}/ 上（{kind}）。"),
+    "page.plainlink": ("⚠️ this link is not encrypted", "⚠️ 此链路未加密"),
+    "page.plainlink_title": ("Opened on a [web] lan address: plain HTTP on a private link, so anyone on that network "
+                             "can read what passes. Use a [web] mesh address (an encrypted overlay) or an SSH "
+                             "forward for anything secret.", "通过 [web] lan 地址打开：私有链路上的明文 HTTP，"
+                             "该网络上的任何人都能读到传输内容。机密内容请用 [web] mesh 地址（加密覆盖网络）或 SSH 转发。"),
     "page.setup.f.notify_events": ('the event stream for other apps', '给其他应用的事件流'),
     "page.bell_title": ('system notifications from this tab', '这个标签页的系统通知'),
     "page.bell_on": ('notifications on: a question, a story ending or failing, while this tab is not in front (click to turn off)', '通知已开：有提问、故事结束或失败时，若此标签页不在前台就提醒（点击关闭）'),

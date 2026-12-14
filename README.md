@@ -232,6 +232,42 @@ lost device, `buddy auth new --replace-all <name>` retires them all. With no slo
 says what to run. Another device reaches it through an SSH forward to 127.0.0.1 (`ssh -L 8787:127.0.0.1:8787
 server`), or the brahman shell, which does that for you.
 
+**One switch turns the login off:** `login = "off"` under `[web]` in buddy.toml, and the workbench, its
+terminals and the event stream ask for no key slot, from the next request on (no restart; remove the line to
+turn it on again). Only the exact word `off` does it: any other value, no line, or a file that can't be read
+keeps the login on. The page shows a 🔓 *login off* chip and `buddy doctor` a warning. The Host and X-Buddy
+checks stay; but the same-user check runs on Linux only, so on Windows and
+macOS any program on the machine, of any user, can then open the workbench and its terminals, and on a
+`[web] mesh` / `lan` address (below) any machine inside its prefix can. When a fresh
+key gets *not the owner secret*, the page names the folder this buddy reads its slots from: a slot made by
+`buddy auth` with another `XDG_CONFIG_HOME` (or another program's own slots) is not in it.
+
+**The workbench on a mesh or LAN address too.** Beside the loopbacks, the workbench can listen on addresses you
+list under `[web]`, each written `address/prefix`:
+
+```toml
+[web]
+port = 8787
+mesh = ["192.0.2.7/24", "2001:db8::7/64"]   # an encrypted overlay (tinc, WireGuard, Tailscale): you vouch for it
+lan  = ["198.51.100.7/24"]                   # a plain private link: the page says "this link is not encrypted"
+```
+
+The list is the opt-in: the buddy can't tell whether a link is encrypted, you can. The address is what is bound;
+the **prefix is who may connect**: a client outside it gets 403, so a packet that reaches the address through
+another interface (a public one) from elsewhere is refused, with no netmask lookup. The browser must use the
+address itself (`http://192.0.2.7:8787/`, `http://[2001:db8::7]:8787/`): any other name gets 421, which keeps
+the DNS-rebinding guard. Then the key slot, as on the loopbacks; each address logs in once (its own cookie).
+Refused, with the reason in `buddy doctor`, the start note and `/api/health` (`web.listen`): `0.0.0.0`, `::` or
+a prefix as wide as everything; a public address or a prefix that reaches one (plain HTTP would carry the key
+in clear: no TLS yet); an entry without `/prefix` or a host name; any entry while no key slot exists (unless
+`login = "off"`: then every machine inside a listed prefix opens the workbench with no key). A loopback in a list
+is ignored.
+An address that is not up yet (the mesh starts after the buddy) is no error: the buddy binds it when it
+appears, tried every 30 s, and says so. Changing the lists needs a restart. On Windows and macOS there is no
+same-user check, even on the loopbacks, and anyone on a listed network can try the key; on Linux a client on
+this machine must still be your own user. A phone that is not on the mesh still needs the mesh's app or
+`ssh -L`: this is not "from anywhere".
+
 **A long story into a terminal, from the phone:** in its thread, `/topys` brings up the pys window
 that holds it, or opens one on the buddy's machine, in the story's folder, running `buddy-long take N`
 (it waits for the buddy's turn to end); `/frompys` gives it back to the buddy. The story's first message

@@ -718,6 +718,20 @@ def checks(path: Path, *, offline: bool = False, name: str = "buddy", early=None
     else:  # no key slot: closed (fail closed, 2026-11-26)
         row(None, "auth: no key slot: the workbench is closed (the scheduler, the duties and the chats run)",
             "buddy auth new --append <name> on this machine (its secret is printed once), then reload the page")
+    said = webauth.login_value(path)  # [web] login = "off": one switch, read by the running buddy at each request
+    if webauth.login_off(path):
+        row(None, f'auth: login off ([web] login = "off" in {path.name}): the workbench, its terminals and the event '
+            "stream ask for no key slot. The same-user check runs on Linux only, so on Windows and macOS any program on "
+            "this machine, of any user, can open the workbench and its terminals"
+            + ("; and on the [web] mesh / lan addresses, any machine inside their prefix can"
+               if (cfg.get("web") or {}).get("mesh") or (cfg.get("web") or {}).get("lan") else ""),
+            f"to turn the login on again: remove the line from {path.name} (no restart)")
+    elif said is not None and said != "on":
+        row(None, f'[web] login = {said!r} in {path.name}: only "off" turns the login off, so it stays on',
+            'write login = "off" to turn it off, or remove the line')
+    from . import weblisten  # [web] mesh / lan: the workbench on more than the loopbacks (weblisten.py)
+    for r in weblisten.doctor_rows(cfg, webauth.login_off(path), webauth.owner_on()):
+        row(*r)
     from . import reach  # a chat app the running buddy can't reach (a limited network): said, never an error
     for r in reach.notices(state):
         if r.get("down"):
@@ -745,7 +759,7 @@ def checks(path: Path, *, offline: bool = False, name: str = "buddy", early=None
     if port:
         v4, v6 = loopback_health(int(port))
         if v4 is not None and v6 != "no ipv6":
-            if v4.get("warn") == "loopback6_taken" or v6 == "other" or (
+            if "loopback6_taken" in str(v4.get("warn") or "").split(", ") or v6 == "other" or (
                     isinstance(v6, dict) and v6.get("instance") != v4.get("instance")):
                 row(False, f"another program holds [::1]:{port}: http://localhost:{port} may reach it, not the buddy",
                     f"see who: ss -ltnp 'sport = :{port}'; until it is gone, open http://127.0.0.1:{port}")

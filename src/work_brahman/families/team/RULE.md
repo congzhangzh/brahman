@@ -79,6 +79,10 @@ names in what he reads; they stay in books and messages between sessions. Status
   from memory: the clock (`date -u`) and the card or message that started the wait; no fact → "since ? (not
   recorded)". Record when each ask reaches the owner, so "how long" can be computed.
 
+**Show the footprint** (the owner, 2026-12-12): every member shows what its work changed on real machines, as the rule
+`brahman-footprint.md` says (the table, the physical change read back, the ledger); the chief and the RM read the
+ledger, not transcripts, to tell the owner what changed.
+
 **Other machines over the owner's private mesh** (the owner, 2026-12-05: "use mesh network to easy connect and do fast
 iteration"; "as we connect all computer, it should boost you work"). When the owner runs a private mesh network (a VPN
 mesh, say), work on another machine (a test host, a build rig, another OS) reaches it over the mesh directly:

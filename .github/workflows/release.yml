@@ -141,6 +141,13 @@ jobs:
             "$b" -c "$scfg" init --yes --feishu-scan --language en > "$RUNNER_TEMP/scan.out" 2>&1 && exit 1 || true
           grep -q "could not reach Feishu" "$RUNNER_TEMP/scan.out"
           if grep -q "Loading the Feishu/Lark kit\|Traceback" "$RUNNER_TEMP/scan.out"; then exit 1; fi  # `! grep` never fails under -e
+          # a [web] mesh entry is checked inside the executable (weblisten, 20261214.1): no key slot here, so refused
+          # with the reason (awk, not sed -i: BSD sed on macOS differs)
+          mcfg="$RUNNER_TEMP/mesh/buddy.toml"
+          "$b" -c "$mcfg" init --yes --telegram-token 0:x --language en > /dev/null
+          awk '{print} /^\[web\]$/{print "mesh = [\"192.0.2.7/24\"]"}' "$mcfg" > "$mcfg.new" && mv "$mcfg.new" "$mcfg"
+          { "$b" -c "$mcfg" doctor --offline 2>&1 || true; } > "$RUNNER_TEMP/mesh/doctor.out"
+          grep -q "web mesh 192.0.2.7/24: refused now: no key slot" "$RUNNER_TEMP/mesh/doctor.out"
           # a scheduled job's command, as the scheduler starts it: the buddy's own (`buddy -c <config> job <name>`)
           { "$b" -c "$cfg" job nosuch 2>&1 || true; } | grep -q "no job 'nosuch'"
       - name: The wheel on this OS, as uv installs it
@@ -249,5 +256,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release download "$GITHUB_REF_NAME" --dir dist --pattern "*.whl" --pattern "*.tar.gz"
+        # only the package's own files: the release also carries the workbench bundles (.tar.gz too), which PyPI's
+        # check refuses (20261207.7, 2026-12-13: InvalidDistribution, no PKG-INFO, on a rerun after they were added)
+        run: gh release download "$GITHUB_REF_NAME" --dir dist --pattern "brahman_buddy-*.whl" --pattern "brahman_buddy-*.tar.gz"
       - uses: pypa/gh-action-pypi-publish@release/v1

@@ -48,8 +48,10 @@ No secret is ever sent to the page; it sends a new one, or "-" to remove one.
 Families show in level 1 too: a family with runs() is one workflow, and its stories are its
 runs (families/short_story).
 
-Only the loopbacks are bound, 127.0.0.1 and ::1 on the same port (LoopbackServer: "localhost" may
-resolve to ::1 first, and another program must not take that one), and two checks keep other
+The loopbacks are always bound, 127.0.0.1 and ::1 on the same port (LoopbackServer: "localhost" may
+resolve to ::1 first, and another program must not take that one), plus the [web] mesh / lan
+addresses the owner lists (weblisten.py: each with the prefix that may connect, its own Host
+name, never while the login is on and no key slot exists), and two checks keep other
 pages in your own browser out: the Host
 header must be the local address (a DNS-rebinding page has its own name there), and a POST
 needs the X-Buddy header, which a cross-site request can't send without a CORS preflight
@@ -105,6 +107,7 @@ class LoopbackServer(ThreadingHTTPServer):
         for _ in range(8):
             super().__init__(("127.0.0.1", port), handler)
             self.twin, self.twin_error, self.twin_taken, self._twin_on = None, "", False, False
+            self.also = None  # the listed addresses (weblisten.Listen): stopped with this server
             try:
                 self.twin = _V6(("::1", self.server_port), handler)
                 return
@@ -129,6 +132,8 @@ class LoopbackServer(ThreadingHTTPServer):
         super().serve_forever(poll_interval)
 
     def shutdown(self):
+        if self.also:
+            self.also.stop()
         if self.twin and self._twin_on:  # never served: shutdown() would wait forever
             self.twin.shutdown()
         super().shutdown()
@@ -139,14 +144,20 @@ class LoopbackServer(ThreadingHTTPServer):
         super().server_close()
 
 
-def _owner(client_port: int, server_port: int) -> bool:
+def _owner(client_port: int, server_port: int, client_ip: str | None = None) -> bool:
     """Is the connection from the user the buddy runs as? 127.0.0.1 is shared by every user
     and container on the machine (and ssh -L), and the page acts as you; on Linux the kernel
     says who owns the other end. Elsewhere (one user per desktop) the Host and X-Buddy
-    checks stand alone."""
+    checks stand alone. On a [web] mesh / lan address (client_ip given): a client on this
+    machine is checked the same way (another user must not get round the check through the
+    mesh address); one from another machine has no end here, and the key slot stands alone."""
     if not sys.platform.startswith("linux"):
         return True
+    if client_ip is not None:
+        uid = portable.peer_uid(client_port, server_port, client_ip)
+        return uid is None or uid == os.getuid()
     return portable.peer_uid(client_port, server_port) == os.getuid()
+
 TOKENS = next((p for p in (HERE.parent.parent / "design" / "tokens.css",  # in the repository
                            HERE / "static" / "tokens.css") if p.exists()),  # in a wheel (the kit copies it)
               HERE / "static" / "tokens.css")
@@ -349,7 +360,7 @@ def pys_path() -> str:
     return found()
 
 
-def page(public: float = 0, view: str = "public") -> bytes:
+def page(public: float = 0, view: str = "public", login_off: bool = False, lan: bool = False) -> bytes:
     """The workbench page with its words in every language (text.py's page.* keys); it starts
     in the buddy's, and its EN / 中文 switch changes them in place. In the public view the server
     marks the body, so the page's own state can't drop the badge (privacy.py)."""
@@ -365,6 +376,18 @@ def page(public: float = 0, view: str = "public") -> bytes:
         raise RuntimeError(f"the page has {html.count(tag)} view-mode badges: the server can't mark its mode")
     html = html.replace(tag, tag.replace("smode.public", f"smode.{view}").replace(
         '"smode"', f'"smode" data-mode="{view}"', 1).replace("></span>", f">{text.t('page.smode.' + view)}</span>"))
+    if login_off:  # [web] login = "off" (webauth.login_off): a chip before the view mode's, in both views
+        at = f'<span class="smode" data-mode="{view}"'
+        if html.count(at) != 1:
+            raise RuntimeError("the page's view-mode badge moved: the login-off chip can't be placed")
+        html = html.replace(at, '<span class="smode loginoff" data-t="loginoff" data-t-title="loginoff_title">'
+                            f"{text.t('page.loginoff')}</span>" + at, 1)
+    if lan:  # opened on a [web] lan address (weblisten.py): a plain link, said on the page, in both views
+        at = f'<span class="smode" data-mode="{view}"'
+        if html.count(at) != 1:
+            raise RuntimeError("the page's view-mode badge moved: the not-encrypted chip can't be placed")
+        html = html.replace(at, '<span class="smode plainlink" data-t="plainlink" data-t-title="plainlink_title">'
+                            f"{text.t('page.plainlink')}</span>" + at, 1)
     html = html.replace('<html lang="en">', f'<html lang="{text.language()}">', 1)
     words = {lang: text.page(lang) for lang in text.LANGUAGES}
     html = html.replace("const TEXTS = {};", f"const TEXTS = {json.dumps(words, ensure_ascii=False)};", 1)
@@ -382,6 +405,10 @@ class Web:
         if self.view not in privacy.VIEWS:
             raise ValueError(f"view mode {self.view!r}: one of {', '.join(privacy.VIEWS)}")
         self.config = config  # buddy.toml, for the Setup tab (None: where `buddy init` puts it)
+        from . import weblisten
+        self.listed = weblisten.entries(cfg)  # [web] mesh and lan (weblisten.py), read at start like the port
+        self.listen = None  # their servers, once started
+        self.tell = None  # a note to the owner's chats (cli sets it): a listed address bound late
         self.cfg = cfg  # as the buddy started with it ([notify] webpush, read at start like every setting)
         self.chat = chat
         self.started = time.time()  # GET /api/health: up_s
@@ -406,7 +433,10 @@ class Web:
                 if not self._authed(path):  # the key slots (webauth.py)
                     return
                 if path == "/":
-                    return self._send(200, page(self._public(), web.view), "text/html")
+                    return self._send(200, page(self._public(), web.view, web.login_off(),
+                                                lan=getattr(self._entry(), "kind", "") == "lan"), "text/html")
+                if path == "/login" and web.login_off():  # nothing to sign in to
+                    return self._see_other("/")
                 if path.startswith("/media/"):  # the corner's film and its poster
                     name = path[7:]
                     f = HERE / "static" / "media" / name
@@ -432,9 +462,11 @@ class Web:
                 if path == "/api/health":  # health.py: 200 when it works, 503 when a part doesn't
                     from . import health, webauth
                     got = health.report(web.state, web.bot, web.scheduler, web.started)
-                    if warn := getattr(web, "server", None) and web.server.warn:
-                        got["warn"] = warn  # another program on [::1]:<port>; the buddy still works
-                    if not webauth.ok(self.headers):
+                    if warn := web.warn():
+                        got["warn"] = warn  # another program on [::1]:<port>, a listed address not bound; it still works
+                    if web.listen:  # where the workbench listens: the loopbacks and [web] mesh / lan (weblisten.py)
+                        got["web"] = {"listen": web.listen_rows()}
+                    if not (web.login_off() or webauth.ok(self.headers)):
                         got = {k: got[k] for k in ("ok", "instance", "warn") if k in got}  # works or not, which process
                     return self._send(200 if got["ok"] else 503, json.dumps(got).encode(), "application/json")
                 if path == "/api/events":  # the event stream (events.py): what web push sends, as SSE
@@ -635,9 +667,22 @@ class Web:
                 web.press(action, text)
                 self._json({"ok": True, "action": action})
 
+            def _entry(self):
+                """The [web] mesh / lan entry this connection arrived on, or None (a loopback)."""
+                return getattr(self.server, "entry", None)
+
             def _local(self) -> bool:
-                from . import webauth  # a loopback name only
-                if not webauth.host_ok(self.headers.get("Host") or ""):
+                from . import webauth, weblisten
+                if (entry := self._entry()) is not None:  # a listed address: its prefix, its own name (weblisten.gate)
+                    why = weblisten.gate(entry, self.client_address[0], self.headers.get("Host") or "", web.closed_why())
+                    if why:
+                        self._send(why[0], why[1].encode(), "text/plain")
+                        return False
+                    if not _owner(self.client_address[1], self.server.server_port, self.client_address[0]):
+                        self._send(403, b"only the user the buddy runs as", "text/plain")  # a client on this machine
+                        return False
+                    return True
+                if not webauth.host_ok(self.headers.get("Host") or ""):  # a loopback name only
                     self._send(421, b"use http://127.0.0.1 (the workbench is on the loopbacks only)", "text/plain")
                     return False
                 if not _owner(self.client_address[1], self.server.server_port):
@@ -646,12 +691,13 @@ class Web:
                 return True
 
             def _authed(self, path: str) -> bool:
-                """A key slot: its cookie (the login form) or Bearer <its secret> (webauth.ok)."""
+                """A key slot: its cookie (the login form) or Bearer <its secret> (webauth.ok); nothing when the
+                owner turned the login off ([web] login = "off", webauth.login_off, read now)."""
                 from . import webauth
-                if path in webauth.PUBLIC or webauth.ok(self.headers):
+                if path in webauth.PUBLIC or web.login_off() or webauth.ok(self.headers):
                     return True
                 if self.command == "GET" and not path.startswith("/api/"):
-                    self._send(401, webauth.login_page(self.path), "text/html")
+                    self._send(401, webauth.login_page(self.path, where=self._entry() is None), "text/html")
                 else:
                     self._send(401, (b"a secret is needed: a key slot's (the login form, or Authorization: Bearer)"
                                      if webauth.owner_on() else webauth.NO_SLOT.encode()), "text/plain")
@@ -709,13 +755,22 @@ class Web:
                 n = min(int(self.headers.get("Content-Length") or 0), 4096)
                 form = parse_qs(self.rfile.read(n).decode(errors="replace"))
                 nxt = form.get("next", ["/"])[0]
-                nxt = nxt if nxt.startswith("/") and not nxt.startswith("//") else "/"
+                # a path on this site only: "//x" and "/\\x" are another host to a browser; no control character
+                # may reach the Location header
+                nxt = nxt if (nxt.startswith("/") and not nxt.startswith(("//", "/\\"))
+                              and not any(ord(c) < 32 or c == "\x7f" for c in nxt)) else "/"
+                if web.login_off():  # the login is off: straight to the page, no cookie
+                    return self._see_other(nxt)
                 cookie = webauth.login(form.get("token", [""])[0]) if webauth.required() else None
                 if not cookie:
-                    return self._send(401, webauth.login_page(nxt, bad=True), "text/html")
+                    return self._send(401, webauth.login_page(nxt, bad=True, where=self._entry() is None), "text/html")
+                self._see_other(nxt, cookie)
+
+            def _see_other(self, where: str, cookie: str = "") -> None:
                 self.send_response(303)
-                self.send_header("Set-Cookie", cookie)
-                self.send_header("Location", nxt)
+                if cookie:
+                    self.send_header("Set-Cookie", cookie)
+                self.send_header("Location", where)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
 
@@ -737,10 +792,46 @@ class Web:
         log.info("web workbench on http://127.0.0.1:%d%s", self.port, " and http://[::1]:%d" % self.port if server.twin else "")
         if server.twin_error:
             (log.warning if "in use" in server.twin_error else log.info)("web workbench: not on %s", server.twin_error)
+        log.info("web workbench: %s", self.login_line())
+        from . import weblisten
+        self.listen = weblisten.Listen(self.listed, server.server_port, Handler, self.closed_why,
+                                       tell=lambda md: self.tell and self.tell(md))
+        server.also = self.listen
+        self.listen.start()
 
     def _config_path(self) -> Path:
         from . import install
         return self.config or install.config_path(None)
+
+    def login_off(self) -> bool:
+        """[web] login = "off" in this buddy's buddy.toml, now (webauth.login_off: fail closed)."""
+        from . import webauth
+        return webauth.login_off(self._config_path())
+
+    def closed_why(self) -> str:
+        """Why no [web] mesh / lan address may serve now, or "" (weblisten.closed: login off, no key slot)."""
+        from . import weblisten, webauth
+        return weblisten.closed(self.login_off(), webauth.owner_on())
+
+    def warn(self) -> str:
+        """health's `warn`: words only, no address (the short health is public): loopback6_taken, listen_waiting…"""
+        words = [w for w in (getattr(getattr(self, "server", None), "warn", ""),) if w]
+        return ", ".join(words + (self.listen.warn() if self.listen else []))
+
+    def listen_rows(self) -> list[dict]:
+        """Every address the workbench listens on or was asked to: health's web.listen."""
+        s = self.server
+        rows = [{"addr": "127.0.0.1", "prefix": None, "kind": "loopback", "state": "bound", "why": ""},
+                {"addr": "::1", "prefix": None, "kind": "loopback", "state": "bound" if s.twin else
+                 "taken" if s.twin_taken else "refused", "why": s.twin_error}]
+        return rows + self.listen.rows()
+
+    def login_line(self) -> str:
+        """What `buddy serve` says at start about the login: off, or how many key slots and where (names only)."""
+        from . import webauth
+        if self.login_off():
+            return f'login off ([web] login = "off" in {self._config_path()})'
+        return f"login: {len(webauth.slot_files())} key slot(s) in {webauth.owner_dir()}"
 
     def setup(self, show_all: bool = False) -> dict:
         """The Setup tab: what `buddy tui` shows, secrets masked; show_all: Telegram and Lark too (zh-CN)."""
