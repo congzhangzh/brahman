@@ -373,6 +373,55 @@ def retitle(state: Path, window: dict, free: bool = False) -> bool:
         or longs._set_title(p["tty"], title)
 
 
+WHY_MAX = 80  # what pys keeps of a mark's reason (its ATTN_WHY_MAX)
+
+
+def flag_tab(state: Path, number: int, question: dict, window: dict | None) -> bool:
+    """A question on the card also turns the asking session's pys tab red, so at the desk the
+    owner sees which tab asks. The flag is kept on the story, apart from its questions (those
+    go to the page), until unflag_tabs() takes it off. A super-private story shows its number
+    only. False when nothing was marked; it never fails a command."""
+    from . import long_stories as longs
+    story = load(state, number)
+    if not window or window.get("mux") != "pys" or story is None:
+        return False
+    why = f"#{number} asks you" if story.get("super") else f"#{number}: {question['text']}"
+    # Exactly as pys will keep it (one line, printable, cut), or unflag_tabs() would not know it again.
+    why = " ".join("".join(ch if ch.isprintable() else " " for ch in why).split())[:WHY_MAX].rstrip()
+    flag = {"q": question["id"], "window": str(window["window"]), "session": window.get("session", ""), "why": why}
+    # Kept before the tab is marked: an answer in between still finds the flag to take off.
+    _change(state, [], number, lambda s: s.setdefault("flags", []).append(flag), show=False)
+    return longs._pys_attn(flag["window"], flag["session"], why)
+
+
+def unflag_tabs(state: Path) -> list[int]:
+    """Clear the tabs whose question was answered or whose story ended; `buddy serve` calls it
+    every few seconds (an answer comes in there), `done` at once. Only a mark that still gives
+    this question as its reason: another one, such as a permission prompt's, stays. Tried once.
+    Returns the stories whose flags went."""
+    from . import long_stories as longs
+    gone = []
+    for s in all_stories(state):
+        if not s.get("flags"):
+            continue
+        off = []
+
+        def take(x, off=off):
+            waiting = {q["id"] for q in _open(x)} if x["status"] == "running" else set()
+            off += [f for f in x.get("flags", []) if f["q"] not in waiting]
+            if not off:
+                return False
+            x["flags"] = [f for f in x["flags"] if f["q"] in waiting]
+        _change(state, [], s["id"], take, show=False)
+        for f in off:
+            w = longs._pys_titles(f["window"], f["session"])
+            if w and w.get("attn") == "ask" and w.get("attn_why") == f["why"]:
+                longs._pys_attn(f["window"], f["session"], "")
+        if off:
+            gone.append(s["id"])
+    return gone
+
+
 def _unread(story: dict) -> set[str]:
     """What its session has not read, by name (r0 the first reply, a2 question 2's answer, stop),
     not by time: the times count seconds, and a stop can follow a reply within one. A stop has
@@ -428,6 +477,10 @@ def start_drawer(state: Path, channels: list[Channel], every: float = 5) -> None
                     log.info("short story #%d: its session was woken", n)
             except Exception:
                 log.exception("waking short-story sessions failed")
+            try:
+                unflag_tabs(state)
+            except Exception:
+                log.exception("clearing short-story tabs failed")
             time.sleep(every)
     threading.Thread(target=loop, name="short-drawer", daemon=True).start()
 

@@ -185,6 +185,7 @@ def _short(args, state: Path, channels: list, chats: list[str]) -> int:
             return 2
         print(shorts.title(t))
         print(f"question {q['id']}")
+        shorts.flag_tab(state, args.number, q, _window())
         if args.wait:
             return _wait(state, args.number, q["id"], args.timeout)
         return _news(state, args.number)
@@ -223,6 +224,8 @@ def _short(args, state: Path, channels: list, chats: list[str]) -> int:
         return 2
     if a == "done" and t.get("window") and t["status"] != "running":  # its window drops it from its title
         shorts.retitle(state, t["window"], free=args.free)
+    if a == "done":
+        shorts.unflag_tabs(state)
     print(shorts.title(t))
     return _news(state, args.number) if a != "done" else 0
 

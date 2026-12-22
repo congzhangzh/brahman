@@ -86,6 +86,10 @@ which last weeks: a short story lasts minutes to hours.
   one instead of going to the executor as a reply. An answer to a question already answered,
   or to a story that ended, is ignored. A story that ends with a question open shows it as
   not answered.
+- **A question turns the session's tab red** (pys): `ask` also marks the window it runs in, with
+  `#N: <the question>` as the reason (`pys attn ask`; a super-private story shows only its number),
+  so at the desk he sees which tab asks. Looking at the tab clears it, as any mark; so does his
+  answer (within seconds, `buddy serve`) or the story's end, unless the window has another mark by then.
 - **Answers are parseable**: `check`, `mark`, `plan`, `note` and `ask` print each new answer
   once as `answer <id>: <text>` (a newline in it written as `\n`). `wait N [ID]` blocks on one
   question (default the last asked) and exits **0** answered (it prints the answer again if a

@@ -804,6 +804,17 @@ def _pys_title(window: str, session: str, title: str, owner: int) -> bool:
         return False
 
 
+def _pys_attn(window: str, session: str, why: str) -> bool:
+    """Mark a pys window as wanting the owner (its tab turns red, why says for what), or clear
+    its mark (why ""). pys marks no window he is looking at, and looking at one clears it."""
+    argv = ["ask", "--why", why] if why else ["--clear"]
+    try:
+        return subprocess.run(["pys", "attn", "--wid", str(window), *argv], capture_output=True, text=True, timeout=10,
+                              env=_pys_env(session), encoding="utf-8", errors="replace").returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def _set_title(tty: str, title: str) -> bool:
     """Set the title of the terminal on tty ("pts/3") by writing OSC 2 to it, as the app in it
     would: pys takes it as the window's title; one set by hand (C-a ,) still wins. No control

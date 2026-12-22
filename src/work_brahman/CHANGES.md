@@ -5,6 +5,14 @@ once, at the first start of a new version (following `[notify]`).
 
 ## Unreleased
 
+## 20261222.1
+
+- **A story card's question turns its tab red** (py-screen): `buddy-short ask` also marks the window of the session
+  that asks, with `#N: <the question>` as the reason, so at the desk you see which tab waits for you. Looking at the
+  tab clears it, and so does your answer on the card (within seconds) or the story's end; a mark something else set
+  since, such as a permission prompt's, stays. A super-private story shows only its number. Without py-screen
+  nothing changes.
+
 ## 20261214.2
 
 - **One switch turns the workbench's login off**: `login = "off"` under `[web]` in buddy.toml, and the
