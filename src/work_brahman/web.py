@@ -164,7 +164,7 @@ TOKENS = next((p for p in (HERE.parent.parent / "design" / "tokens.css",  # in t
 DAYS = 3        # how far back the page shows the duties' and jobs' runs (stories and teams: all)
 MAX_RUNS = 600
 FULL = 40       # stories sent whole each time; older ones are light tiles, fetched when picked
-METER_EVERY = 60  # s: the meter reads every record (0.2-0.3 s each window), the page asks every 5 s
+METER_EVERY = 60  # s: the meter reads today's records again (all of them once, at the first look), the page asks every 5 s
 
 
 CHAT = "web:local"  # the web's chat id, linked to my other chats; the sender id too

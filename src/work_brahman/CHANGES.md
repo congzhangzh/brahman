@@ -5,6 +5,19 @@ once, at the first start of a new version (following `[notify]`).
 
 ## Unreleased
 
+## 20261224.2
+
+- **An update gets through on a slow or broken line**: a download that was cut off goes on where it stopped, and all of
+  it is fetched while the buddy works on. Only then is the old version replaced, offline, in a second. In a terminal
+  Ctrl+C stops `buddy update` as long as nothing is changed. (Seen on a real Mac at 6 KB/s, where it had given up.) This
+  helps from the next update on: the one to this version is still done by the version you have.
+- **The page no longer stalls for some seconds once a minute** when there are many run records: a finished day's records
+  are read once, not all of them every minute.
+- **A standing yes for a team's releases** (the rel-mode skill): the owner types `/rel-mode go` in the window of a team's
+  release manager, or says it in their own words, and that team publishes each next release by itself once every Linux
+  check and the privacy scan are green. It is recorded only when a person typed it in that very session, it is a note
+  and not a permission, and it never covers deleting, security or making something private public. `go off` ends it.
+
 ## 20261224.1
 
 - **Check for updates and install one from the page**: the What's new tab has an Updates card with "Check for updates",

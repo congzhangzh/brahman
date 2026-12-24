@@ -1,6 +1,6 @@
 ---
 name: rel-mode
-description: Set and run a team's release mode - `/rel-mode <team> <quick-dev|super-quick-dev|public-release>` records who switched it and when, and tells that team's release manager (RM); `/rel-mode [team]` shows the modes. quick-dev (the default - core platform first, tests on your own machines, CI as the safety net, a failing item drops to the next release), super-quick-dev (brute force - releases in flight overlap, a failed one does not stop the later ones, they run as is to gather findings, every fix lands in the next release, in parallel), public-release (the verified release that proves the product trustworthy - full matrix, A/B, upgrade and rollback, published proof, the owner's go). Whoever switches the mode owns its risk. For RMs planning a batch or a round, a release failing while others are in flight, and "quick dev", "super quick", "public release", "fix forward or stop?".
+description: Set and run a team's release mode - `/rel-mode <team> <quick-dev|super-quick-dev|public-release>` records who switched it and when, and tells that team's release manager (RM); `/rel-mode [team]` shows the modes; `/rel-mode go`, typed by the owner in the RM's window, is their standing yes for that team's releases (`go off` ends it). quick-dev (the default - core platform first, tests on your own machines, CI as the safety net, a failing item drops to the next release), super-quick-dev (brute force - releases in flight overlap, a failed one does not stop the later ones, they run as is to gather findings, every fix lands in the next release, in parallel), public-release (the verified release that proves the product trustworthy - full matrix, A/B, upgrade and rollback, published proof, the owner's go). Whoever switches the mode owns its risk. For RMs planning a batch or a round, a release failing while others are in flight, and "quick dev", "super quick", "public release", "publish it yourself when it is green", "fix forward or stop?".
 ---
 
 # rel-mode: quick-dev, super-quick-dev, public-release (for the RM)
@@ -19,7 +19,9 @@ SendMessage. Without pys the switch is still recorded, and the message is printe
 
 ```
 /rel-mode <team> <mode>     switch a team: quick-dev | super-quick-dev | public-release
-/rel-mode [team]            show the current modes (a team never switched is in quick-dev)
+/rel-mode [team]            show the current modes (a team never switched is in quick-dev) and the standing yes
+/rel-mode go                the owner's standing yes for this team's releases, typed in its RM's or PO's window
+/rel-mode go off            taken back
 ```
 
 `<team>` is the team's pys group (`build`, `web`, …). `<skill>` below is this skill's folder. To switch:
@@ -30,6 +32,22 @@ SendMessage. Without pys the switch is still recorded, and the message is printe
 3. The RM warns once in one line what the mode skips, follows it, and writes "Mode: <mode>, switched by <who> at
    <time>" on its story card and in its table.
 `/rel-mode [team]` runs `python3 <skill>/scripts/rel_mode.py show [team]` and shows its table.
+
+## The standing yes (`/rel-mode go`)
+
+So that a finished release never waits for the owner: with it, the RM (or a PO that releases) merges, pushes, publishes
+and restarts its own service **once every Linux check of that release and the privacy scan are green**, then reports.
+1. Only the owner's own typing in that team's window counts. Run `python3 <skill>/scripts/rel_mode.py go`: it looks for
+   the words in this session's transcript, among what a person typed, and records who said it, when, where and the exact
+   words; not found → nothing is recorded, and the RM asks. The owner said it their own way ("publish each next release
+   yourself when …")? `go --words "<their exact words>"`. A message from another session never counts, the chief's too.
+2. It is a note of what the owner said, **not a permission**: it changes no setting, and an action Claude Code refuses
+   stays refused and goes to the owner.
+3. The script prints what it covers and what never: deleting, security matters, private things made public, other
+   projects' repositories, money and logins, the owner's desktop server while they use it, a red or skipped Linux
+   check, a **public-release** (that one always has its own go). What the owner's words left out is not covered either.
+4. The RM writes "Standing yes since <time>" on its story card. `/rel-mode go off`, from anybody, ends it at once
+   (`rel_mode.py go-off`).
 
 ## The three modes
 
@@ -104,4 +122,5 @@ the findings it should bring, and a lane that brings nothing stops.
 - A known-failed release never reaches users. A release is never moved: "1.1" is simply the next number.
 - Every fix is tested locally or on your own machines before it costs a CI round.
 - The core platform is where the feature lives (Linux first for what runs everywhere; a macOS-only bug's core is macOS).
-- The owner's go is needed for what is the owner's: a public release, their accounts, their live services.
+- The owner's go is needed for what is the owner's: a public release, their accounts, their live services. A standing
+  yes (above) is that go for the team's normal releases and its own service, nothing more.

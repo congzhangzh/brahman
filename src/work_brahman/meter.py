@@ -20,6 +20,27 @@ from . import long_stories as longs, short_stories as shorts
 
 DAYS = 7
 WORKED = {"agent", "post", "act", "render"}  # steps that mean a run did something
+_KEPT: dict[str, tuple[int, list[tuple[str, bool, bool]]]] = {}  # a day's folder → (its mtime, what its runs say)
+
+
+def _day(folder: Path) -> list[tuple[str, bool, bool]]:
+    """(started, did it work, is it a chat message) per run of one day. A day is read again only when its folder
+    changed: every write of a record is a rename into it (runs.py), so that moves the folder's time. 2026-12-24:
+    11,600 records were read twice a minute, 144 MB from the disk, and the page's answer waited 7-14 s for them."""
+    stamp = folder.stat().st_mtime_ns  # before the read: a change in between is read again next time
+    had = _KEPT.get(str(folder))
+    if had and had[0] == stamp:
+        return had[1]
+    out = []
+    for f in folder.glob("*.json"):
+        try:
+            r = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        out.append((r.get("started", ""), bool({s.get("step") for s in r.get("steps", [])} & WORKED), r.get("kind") == "chat"))
+    if time.time_ns() - stamp > 2_000_000_000:  # a folder written just now may change again within the same clock tick
+        _KEPT[str(folder)] = (stamp, out)
+    return out
 
 
 def meter(state: Path, days: int | None = DAYS) -> dict:
@@ -29,19 +50,14 @@ def meter(state: Path, days: int | None = DAYS) -> dict:
     first = ""
     digital = human = 0
     for d in sorted((state / "runs").glob("*")):
-        if d.name < since[:10]:
+        if d.name < since[:10] or not d.is_dir():
             continue
-        for f in d.glob("*.json"):
-            try:
-                r = json.loads(f.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
+        for started, worked, chat in _day(d):
+            if started < since:
                 continue
-            if r.get("started", "") < since:
-                continue
-            first = min(first or r.get("started", ""), r.get("started", "") or first)
-            steps = {s.get("step") for s in r.get("steps", [])}
-            digital += bool(steps & WORKED)
-            human += r.get("kind") == "chat"  # a message the owner sent
+            first = min(first or started, started or first)
+            digital += worked
+            human += chat  # a message the owner sent
     for f in (state / "asks").glob("*.json") if (state / "asks").exists() else []:
         try:
             a = json.loads(f.read_text(encoding="utf-8"))

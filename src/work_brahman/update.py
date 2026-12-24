@@ -7,14 +7,17 @@
   and `buddy update --check` look once. While the switch is off nothing here contacts anybody.
 - **The press** hands the work to a program of its own (this file, copied, run by the Python underneath: the buddy's
   own files are replaced and its service restarts on the way). In this order, and any failure stops it there:
-    1. the wheel is downloaded and has the SHA-256 PyPI gives;
+    1. the wheel is downloaded (cut off, it goes on where it stopped) and has the SHA-256 PyPI gives;
     2. PyPI's attestation (Sigstore) proves that this very file was built by OUR repository's release workflow
        (REPO and WORKFLOW below are written here, never taken from the answer). The check is PyPA's own tool, at a
        fixed version, with the packages it needs as they were on a fixed day;
-    3. the program as it is now is copied aside (about 15 MB): the way back needs no network;
-    4. uv installs the release; every file it wrote must be byte for byte the checked wheel's;
-    5. the service restarts and the new process must answer on its page within a minute, and still be the same
-       process a moment later. If anything from 4 on fails, the copy goes back in place and is started again.
+    3. uv installs the release into a folder of the work's own, a trial: that fetches every package it needs, and what
+       it wrote must be byte for byte the checked wheel's. On a slow line 1 to 3 take long; the buddy just goes on;
+    4. the program as it is now is copied aside (about 15 MB): the way back needs no network;
+    5. uv installs the release in the program's place, offline, from what the trial fetched: under a second; the files
+       are compared again;
+    6. the service restarts and the new process must answer on its page within a minute, and still be the same
+       process a moment later. If anything from 5 on fails, the copy goes back in place and is started again.
 - **What it is not:** the check proves who built the file, not that the code is good, and it covers this package, not
   the packages it depends on (uv checks those against PyPI's hashes, as always).
 - **Installed another way** (pip, pipx, a standalone file, the offline bundle, a source folder, or uv with options of
@@ -36,6 +39,7 @@ import sys
 import tempfile
 import time
 import tomllib
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -55,6 +59,10 @@ DAY = 86400
 BACK_IN = 60      # seconds the new process has to answer after the restart
 STILL = 5         # and it must still be that same process this much later (not a crash loop)
 STARTS = 20       # seconds the work has to take its lock; from then on the lock alone says whether it runs
+FETCHING = 7200   # seconds a download may take: a line of 6 KB/s was seen (2026-12-24), 20 min for our file alone
+SILENT = 60       # and this long without a byte is a cut line: it is asked again, from where it stopped
+AGAIN = 6         # times in a row without anything new, then it gives up
+SLOW_LINE = {"UV_HTTP_TIMEOUT": str(SILENT), "UV_HTTP_RETRIES": "10"}  # the same for uv's own downloads
 PASS_ENV = ("PATH", "HOME", "LANG", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "XDG_CACHE_HOME", "XDG_DATA_HOME",
             "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "SSL_CERT_FILE", "SSL_CERT_DIR", "TMPDIR",
             "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy")
@@ -86,22 +94,41 @@ class _SameHost(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def fetch(url: str, most: int, timeout: float = 15) -> bytes:
-    """GET one public https page, at most `most` bytes. No cookie, no account, nothing that names this machine."""
-    if not url.startswith("https://"):
-        raise Refused("update.net", why="not https")
-    req = urllib.request.Request(url, headers={"User-Agent": PACKAGE, "Accept": "*/*"})
+def _more(url: str, body: bytearray, most: int, timeout: float) -> None:
+    """Read the page into `body`, on from what it holds. What came before a line broke stays in it."""
+    from http.client import HTTPException
+    had = {"Range": f"bytes={len(body)}-"} if body else {}
+    req = urllib.request.Request(url, headers={"User-Agent": PACKAGE, "Accept": "*/*"} | had)
     try:
         with urllib.request.build_opener(_SameHost).open(req, timeout=timeout) as r:
-            body = r.read(most + 1)
-            told = r.headers.get("Content-Length")
-    except Refused:
-        raise
-    except (OSError, ValueError) as e:  # URLError, a timeout, TLS: all OSError
-        raise Refused("update.net", why=str(getattr(e, "reason", "") or e)[:200]) from None
-    if len(body) > most or (told and told.isdigit() and int(told) != len(body)):
-        raise Refused("update.net", why="too long, or cut short")
-    return body
+            if body and r.status != 206:  # it sends the whole file again
+                body.clear()
+            told, start = r.headers.get("Content-Length") or "", len(body)
+            while len(body) <= most and (chunk := r.read1(65536)):
+                body += chunk
+    except HTTPException as e:
+        raise OSError(str(e) or type(e).__name__) from None
+    if len(body) > most or (told.isdigit() and int(told) != len(body) - start):
+        raise OSError("too long, or cut short")
+
+
+def fetch(url: str, most: int, timeout: float = 15, patient: bool = False, sleep=time.sleep) -> bytes:
+    """GET one public https page, at most `most` bytes. No cookie, no account, nothing that names this machine.
+    patient: a big file on a slow or broken line: asked again from where it stopped, as long as more of it comes."""
+    if not url.startswith("https://"):
+        raise Refused("update.net", why="not https")
+    body, nothing, end = bytearray(), 0, time.monotonic() + FETCHING
+    while True:
+        had = len(body)
+        try:
+            _more(url, body, most, timeout)
+            return bytes(body)
+        except (OSError, ValueError) as e:  # URLError, a timeout, TLS: all OSError
+            nothing = 0 if len(body) > had else nothing + 1
+            no = isinstance(e, urllib.error.HTTPError) and e.code < 500  # an answer, not a broken line
+            if not patient or no or len(body) > most or nothing >= AGAIN or time.monotonic() > end:
+                raise Refused("update.net", why=str(getattr(e, "reason", "") or e)[:200]) from None
+            sleep(min(2 ** nothing, 30))
 
 
 def newest(get=fetch) -> dict:
@@ -349,7 +376,7 @@ def prepare(state: Path, version: str, port: int | None, back: bool = False, ser
 
 def _to_its_end(cmd: list[str], env: dict) -> int:
     """Run the work and wait. Ctrl+C here must not end it half way (subprocess.run would kill it): the work itself
-    ignores Ctrl+C and a closed terminal, and this only goes on waiting."""
+    hears Ctrl+C, stops while nothing is changed, and ignores it after that; this only goes on waiting."""
     sys.stdout.flush()  # in a pipe too, what was said before comes first
     p = subprocess.Popen(cmd, env=env)
     while True:
@@ -404,7 +431,8 @@ def check_file(wheel: Path, new: dict, spec: dict, get=fetch, run=subprocess.run
     prov.write_bytes(raw)
     r = run([spec["uv"], "tool", "run", "--no-config", *CHECKER, "verify", "pypi", "--repository",
              f"https://github.com/{REPO}", "--provenance-file", str(prov), str(wheel)],
-            env=spec["env"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, check=False)
+            env=spec["env"] | SLOW_LINE, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=FETCHING, check=False)
     if r.returncode != 0:
         raise Refused("update.sign", why=((r.stderr or r.stdout).strip().splitlines() or ["no answer"])[-1][:200])
 
@@ -486,19 +514,24 @@ def restart(spec: dict, before: str, run=subprocess.run, ask=_instance, sleep=ti
     return False
 
 
-def _install(spec: dict, run=subprocess.run) -> None:
-    prefix = Path(spec["prefix"])
-    env = spec["env"] | {"UV_TOOL_DIR": str(prefix.parent), "UV_TOOL_BIN_DIR": spec["bin"]}
+def _install(spec: dict, wheel: Path, run=subprocess.run, trial: Path | None = None) -> None:
+    """uv installs the release and its files are the checked wheel's. trial: into that folder, everything fetched;
+    else in the program's place, offline: only what the trial left in uv's cache."""
+    prefix = trial / "tools" / PACKAGE if trial else Path(spec["prefix"])
+    env = spec["env"] | SLOW_LINE | {"UV_TOOL_DIR": str(prefix.parent), "UV_TOOL_BIN_DIR": str(trial / "bin") if trial else spec["bin"]}
     # >= and not ==: an exact version would pin the owner, and `uv tool upgrade` would never move again
-    r = run([spec["uv"], "tool", "install", "--no-config", "--refresh-package", PACKAGE, "--python", spec["python"],
-             f"{PACKAGE}>={spec['new']['version']}"], env=env, capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=600, check=False)
+    r = run([spec["uv"], "tool", "install", "--no-config", *(["--refresh-package", PACKAGE] if trial else ["--offline"]),
+             "--python", spec["python"], f"{PACKAGE}>={spec['new']['version']}"], env=env, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=FETCHING if trial else 600, check=False)
     if r.returncode:
         raise Refused("update.uv", why=((r.stderr or r.stdout).strip().splitlines() or ["?"])[-1][:200])
+    same_files(wheel, prefix)
 
 
-def work(spec: dict, here: Path, get=fetch, run=subprocess.run, ask=_instance, sleep=time.sleep, say=print) -> dict:
-    """The whole update (or the step back). Returns what is written as last.json: {ok, version, from, why, …}."""
+def work(spec: dict, here: Path, get=fetch, run=subprocess.run, ask=_instance, sleep=time.sleep, say=print,
+         no_way_out=lambda: None) -> dict:
+    """The whole update (or the step back). Returns what is written as last.json: {ok, version, from, why, …}.
+    no_way_out: called when the program is about to be replaced: from there on Ctrl+C is not heard."""
     base, prefix, new = Path(spec["folder"]), Path(spec["prefix"]), spec["new"]
     out = {"version": new["version"], "from": spec["have"], "back": spec["back"], "ok": False}
     copy, before = base / "back", ask(spec["port"]) if spec["port"] else ""
@@ -512,6 +545,7 @@ def work(spec: dict, here: Path, get=fetch, run=subprocess.run, ask=_instance, s
         return not spec["restart"] or restart(spec, ask(spec["port"]) if spec["port"] else "", run, ask, sleep)
 
     if spec["back"]:
+        no_way_out()
         swap(prefix, copy)
         relink(prefix)
         say(f"{new['version']} is back in place")
@@ -526,23 +560,29 @@ def work(spec: dict, here: Path, get=fetch, run=subprocess.run, ask=_instance, s
     try:
         say(f"downloading {new['file']}")
         wheel = here / new["file"]
-        wheel.write_bytes(get(new["url"], 200_000_000, 60))
+        wheel.write_bytes(get(new["url"], 200_000_000, SILENT, True))
         say("checking its sum and its signature")
         check_file(wheel, new, spec, get, run)
+        say("fetching the packages it needs (Ctrl+C stops it here; nothing is changed yet)")
+        _install(spec, wheel, run, trial=here)
+        no_way_out()
         (base / "back.json").unlink(missing_ok=True)  # first: a half made copy is never offered as a step back
         if copy.exists():
             shutil.rmtree(copy)
         shutil.copytree(prefix, copy, symlinks=True)
         # written before anything is replaced: after a power cut in the middle the way back is known
         _write(base / "back.json", {"version": spec["have"], "prefix": str(prefix)})
+    except KeyboardInterrupt:
+        return out | {"key": "update.stopped", "untouched": True}
+    except subprocess.TimeoutExpired:
+        return out | {"key": "update.slow", "untouched": True}
     except Refused as e:
         return out | {"key": e.key, **e.kw, "untouched": True}
-    except (OSError, subprocess.TimeoutExpired, zipfile.BadZipFile) as e:
+    except (OSError, zipfile.BadZipFile) as e:
         return out | {"key": "update.failed", "why": str(e)[:200], "untouched": True}
     try:
         say(f"installing {new['version']}")
-        _install(spec, run)
-        same_files(wheel, prefix)
+        _install(spec, wheel, run)
         if spec["restart"]:
             say("restarting the buddy")
             if not restart(spec, before, run, ask, sleep):
@@ -560,8 +600,8 @@ def work(spec: dict, here: Path, get=fetch, run=subprocess.run, ask=_instance, s
 def main(argv: list[str]) -> int:
     import fcntl
     import signal
-    for sig in (signal.SIGINT, signal.SIGHUP):  # Ctrl+C or a closed terminal never leaves a half replaced program
-        signal.signal(sig, signal.SIG_IGN)
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)  # a closed terminal: it goes on to its end
+    signal.signal(signal.SIGINT, signal.default_int_handler)  # Ctrl+C: only until the program is being replaced
     p = Path(argv[0])
     spec = json.loads(p.read_text(encoding="utf-8"))
     os.environ.update(spec["env"])  # started by systemd: the buddy's proxy and certificates, for fetch() too
@@ -573,8 +613,8 @@ def main(argv: list[str]) -> int:
             print("another update is running", file=sys.stderr)
             return 1
         try:
-            out = work(spec, p.parent)
-        except Exception as e:  # noqa: BLE001
+            out = work(spec, p.parent, no_way_out=lambda: signal.signal(signal.SIGINT, signal.SIG_IGN))
+        except (Exception, KeyboardInterrupt) as e:  # noqa: BLE001
             out = {"version": spec["new"]["version"], "from": spec["have"], "back": spec["back"], "ok": False,
                    "key": "update.failed", "why": f"{type(e).__name__}: {e}"[:200]}
         _write(base / "last.json", out | {"at": time.time()})

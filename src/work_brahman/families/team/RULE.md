@@ -59,6 +59,12 @@ person's own login; a scheduled job or duty never calls it (if one ever must, an
 purpose and shown in the audit). Every review asks: a new model call at run time, why can't a
 script do it?
 
+**A standing yes for releases** (the owner, 2026-12-24: "publish each next release yourself when all Linux checks and the
+privacy scan are green"): typed by the owner in a team's RM or PO window (`/rel-mode go`, or in their own words), it lets
+that team merge, push, publish and restart its own service without asking again, once every Linux check and the privacy
+scan of that release are green. It never covers deleting, security, private things made public, other projects, money or
+logins, or a check that refused; without it, or for another team, ask per release. `/rel-mode` shows who has one.
+
 **A missing Mac never holds a release** (the owner, 2026-12-22: "for all team, if github mac starvation, make mac
 optional"): when GitHub gives a macOS job no machine (cancelled or still queued after about 15 minutes, no step run),
 the release goes on with the other systems. Its notes name what is missing or untested on macOS; add it later under
