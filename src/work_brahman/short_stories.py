@@ -128,7 +128,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import portable
+from . import portable, records
 from .channel import Channel
 from .text import app, join, t
 
@@ -231,12 +231,14 @@ def _save(state: Path, story: dict) -> None:
 
 def all_stories(state: Path) -> list[dict]:
     """Every story, at every privacy level: for the buddy's own work (numbering, waking, finding a
-    card's story). A surface that shows stories to anyone uses shown() (the guard test checks)."""
-    out = []
-    for p in _dir(state).glob("*.json"):
-        if p.stem.isdigit():
-            out.append(json.loads(p.read_text(encoding="utf-8")))
-    return sorted(out, key=lambda t: t["id"])
+    card's story). A surface that shows stories to anyone uses shown() (the guard test checks).
+    Shared with every other reader (records.py): read them, never change one; _change() does that."""
+    return records.numbered(_dir(state))
+
+
+def peek(state: Path, number: int) -> dict | None:
+    """One story to look at, not to change (records.py); load() gives a copy of one's own."""
+    return records.one(state / "short_stories", number)  # not _dir(): asked per story, no mkdir each time
 
 
 def shown(state: Path, view: str | None = None) -> list[dict]:

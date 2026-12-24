@@ -485,6 +485,10 @@ class Web:
                     sha, checkout = changes.commit()
                     return self._json({"version": changes.version(), "commit": sha, "checkout": checkout,
                                        "markdown": changes.text(), "latest": (changes.released() or ("", ""))[0]})
+                if path == "/api/update":  # the Updates card (update.py): reads local files, contacts nobody
+                    if self._public():
+                        return self._send(403, b"hidden in the public view", "text/plain")
+                    return self._json(web.update_state())
                 if path == "/api/setup":
                     if self._public():  # the config, the peers and their hosts: never in the public view
                         return self._send(403, b"hidden in the public view", "text/plain")
@@ -602,11 +606,13 @@ class Web:
                     self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
-                if self._public() and (path.startswith("/api/setup/") or path == "/api/lanes/attach"):
+                if self._public() and (path.startswith("/api/setup/") or path in ("/api/lanes/attach", "/api/update")):
                     return self._send(403, b"hidden in the public view", "text/plain")
                 if path.startswith("/api/setup/"):
                     got = web.setup_post(path[11:], body if isinstance(body, dict) else {})
                     return self._json(got) if got is not None else self._send(404, b"not found", "text/plain")
+                if path == "/api/update":  # check | auto | later | now | back | restart: the owner's press (update.py)
+                    return self._json(web.update_post(body if isinstance(body, dict) else {}))
                 if path == "/api/chat":
                     text = str(body.get("text", "")).strip()
                     if not web.chat or not text:
@@ -784,8 +790,11 @@ class Web:
                 self.send_header("X-Frame-Options", "DENY")  # no other page may frame it (clickjacking)
                 self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
                 self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                try:
+                    self.end_headers()
+                    self.wfile.write(body)
+                except (BrokenPipeError, ConnectionResetError):  # it hung up (a probe that only wants the
+                    self.close_connection = True  # first bytes): no traceback in the log, 20 a minute
 
         server = self.server = LoopbackServer(self.port, Handler)  # 127.0.0.1 and ::1
         threading.Thread(target=server.serve_forever, name="web", daemon=True).start()
@@ -848,6 +857,43 @@ class Web:
                           for c in linked] if self.bot else [],
                 "pings": pings.pings(self.state), "refused": pings.refused(self.state, allowed),
                 "unlinked": pings.unlinked(self.state, set(linked) | set(s["chats"] if s else ()))}
+
+    def update_state(self) -> dict:
+        """The Updates card: what runs, what the last look saw, the switch. Nothing is asked of the network."""
+        from . import changes, health, update as U
+        here, m, new = U.installed(), U.memory(self.state), U.found(self.state)
+        last = U._json(self.state / "update" / "last.json")
+        on_disk, ran = (changes.commit()[0], health.commit()) if here["kind"] == "source" else ("", "")
+        return {"kind": here["kind"], "have": U.mine(), "auto": m.get("auto") is True, "looked": m.get("looked") or 0,
+                "new": {k: new.get(k) for k in ("version", "notes")} if new else None, "mark": U.waiting(self.state),
+                "command": here["command"].replace("{version}", new["version"]) if new else "",
+                "link": f"{U.RELEASES}/tag/v{new['version']}" if new else U.RELEASES,
+                "running": U.running(self.state), "back": U.back_to(self.state),
+                "last": last | {"said": text.t(last["key"], **{"why": "", "command": ""} | {
+                    k: str(v) for k, v in last.items() if k in ("why", "command")}) if last.get("key") else ""},
+                # a source folder: the code there moved on since this process started
+                "moved": {"from": ran, "to": on_disk} if on_disk and on_disk != ran else None}
+
+    def update_post(self, body: dict) -> dict:
+        """A press on the Updates card. Only "now", "back" and "restart" change what runs."""
+        from . import update as U
+        what, version, said = body.get("what"), str(body.get("version", "")), ""
+        try:
+            if what == "check":
+                U.look(self.state)
+            elif what == "auto":
+                U.remember(self.state, auto=body.get("on") is True)
+            elif what == "later" and U.order(version):
+                U.remember(self.state, later=version)
+            elif what in ("now", "back") and U.order(version):
+                U.start(self.state, U.prepare(self.state, version, self.server.server_port, back=what == "back"))
+            elif what == "restart" and U.installed()["kind"] == "source":
+                said = settings.restart_soon()
+            else:
+                return {"ok": False, "said": "check, auto, later, now, back or restart"} | self.update_state()
+        except U.Refused as e:
+            return self.update_state() | {"ok": False, "said": text.t(e.key, **{"why": "", "command": ""} | e.kw)}
+        return self.update_state() | {"ok": True, "said": said}
 
     def setup_post(self, what: str, body: dict) -> dict | None:
         from . import configure
@@ -982,7 +1028,7 @@ class Web:
         if kind == "team":
             return teams.load(self.state, n)
         if kind in ("short-story", "long-story") and n.isdigit():
-            return (short_stories if kind == "short-story" else longs).load(self.state, int(n))
+            return (short_stories if kind == "short-story" else longs).peek(self.state, int(n))
         return None
 
     def hidden(self, key: str) -> bool:

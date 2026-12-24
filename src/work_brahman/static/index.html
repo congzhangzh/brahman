@@ -171,6 +171,7 @@ pre.log.bad { border-color:var(--bad); }
 .mdh { margin:12px 0 4px; font-size:1.05em; } h2.mdh { font-size:1.25em; } h3.mdh { font-size:1.12em; }
 .mdq { margin:4px 0; padding:2px 10px; border-left:3px solid var(--line); color:var(--dim, inherit); }
 #replying { font-size:12px; margin:0 0 4px; } #replying button { padding:0 6px; }
+.tabs button.up::before { content:"↑"; color:var(--gold); margin-right:4px; }  /* a newer release was found (update.py) */
 .tabs button.dot::after { content:"●"; color:var(--gold); font-size:9px; margin-left:4px; vertical-align:top; }
 .bell { border:1px solid var(--line); background:var(--card); border-radius:999px; padding:1px 8px; cursor:pointer; font-size:13px; }
 .tabs button, .langs button { border:1px solid var(--line); background:var(--card); border-radius:999px; padding:3px 14px; font-size:13px; }
@@ -240,6 +241,12 @@ body:not(.adv) :is(.mode, .bell, .langs, .tabs [data-tab="setup"], .more, [data-
   border-radius: 999px; padding: 0 10px; color: var(--mute); }
 .more > summary::-webkit-details-marker { display: none; }
 .more[open] > summary { color: var(--ink); }
+.upcard { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 0 0 14px; }
+.upcard h3 { margin: 0 0 6px; font-size: 15px; } .upcard ul { margin: 4px 0 8px; padding-left: 18px; }
+.upcard .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.upcard button { cursor: pointer; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--ink); padding: 4px 14px; font: inherit; }
+.upcard button.go { border-color: var(--ink); font-weight: 600; } .upcard button:disabled { opacity: .5; cursor: default; }
+.upcard code { user-select: all; overflow-wrap: anywhere; }
 </style>
 </head>
 <body data-view="private">
@@ -253,7 +260,7 @@ body:not(.adv) :is(.mode, .bell, .langs, .tabs [data-tab="setup"], .more, [data-
   <div class="thread" id="thread"></div>
   <div class="compose"><textarea id="say" placeholder="Message the buddy: the same session as Lark and Telegram, mirrored to them. Enter sends, Shift+Enter is a new line." data-t-placeholder="chat.say"></textarea><button id="send" data-t="send">Send</button></div>
 </div>
-<div id="newsview" hidden style="max-width:900px;margin:0 auto;padding:10px 20px 24px"><div class="dim" id="news-ver"></div><div id="news-md"></div></div>
+<div id="newsview" hidden style="max-width:900px;margin:0 auto;padding:10px 20px 24px"><div id="upcard" class="upcard" hidden></div><div class="dim" id="news-ver"></div><div id="news-md"></div></div>
 <div id="setupview" hidden>
   <div id="sv-banner"></div>
   <div class="sub"><button data-sv="doctor" class="on" data-t="setup.doctor">Doctor</button><button data-sv="ping" data-t="setup.ping">Ping</button><button data-sv="config" data-t="setup.config">Config</button><button data-sv="peers" data-t="setup.peers">Peers</button><button data-sv="log" data-t="setup.log">Log</button></div>
@@ -1174,13 +1181,65 @@ async function newsLoad(open) {
   box.querySelectorAll("h3.mdh").forEach(e => { if (e.textContent.trim() === here) e.insertAdjacentHTML("beforeend", ` <span class="mute">${tr("news.here")}</span>`); });
   try { if (j.latest) localStorage.setItem("newsSeen", j.latest); } catch (_) {}
 }
+// The Updates card (update.py): what runs, "Check for updates", the switch (off by default), the new version with
+// Update now and Later, one step back. The page asks this buddy only; the buddy asks PyPI only on the press here or
+// with the switch on. While an update runs the page waits for the buddy to come back.
+const UP = { d: null, said: "", busy: false };
+const upAt = s => s ? new Date(s * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
+async function upLoad() {
+  if (isPublic()) { document.getElementById("upcard").hidden = true; return; }
+  try {
+    const r = await fetch("/api/update", { cache: "no-store" });
+    if (!r.ok) return;
+    const was = UP.d; UP.d = await r.json();
+    if (was && was.running && !UP.d.running && UP.d.have !== was.have) return location.reload();  // the new version's page
+  } catch (_) { UP.gone = true; upDraw(); return void setTimeout(upLoad, 2000); }
+  UP.gone = false; upDraw();
+  if (UP.d.running) setTimeout(upLoad, 2000);
+}
+function upDraw() {
+  const box = document.getElementById("upcard"), d = UP.d;
+  if (!d) return;
+  box.hidden = false;
+  document.getElementById("newstab").classList.toggle("up", !!d.mark);
+  const btn = (what, label, cls, v) => `<button data-up="${what}" data-v="${esc(v || "")}" class="${cls || ""}" ${UP.busy || d.running ? "disabled" : ""}>${esc(label)}</button>`;
+  const l = d.last || {}, out = [`<h3>${esc(tr("up.title"))}</h3><div>${esc(tr("up.have", { v: d.have || "?" }))}${d.kind === "source" ? ` · <span class="mute">${esc(tr("up.source"))}</span>` : ""}</div>`];
+  if (d.running) out.push(`<div class="row"><b>${esc(tr("up.running", { v: d.running }))}</b>${UP.gone ? ` <span class="mute">${esc(tr("up.gone"))}</span>` : ""}</div>`);
+  else if (l.at && l.version) out.push(`<div>${esc(l.ok ? tr(l.back ? "up.went_back" : "up.done", { v: l.version, at: upAt(l.at) }) : tr("up.failed", { v: l.version, at: upAt(l.at), why: l.said || "" }))}</div>`);
+  if (d.moved) out.push(`<div class="row"><span>${esc(tr("up.moved", d.moved))}</span>${btn("restart", tr("up.restart"), "go")}</div>`);
+  if (d.new) {
+    out.push(`<div style="margin-top:8px"><b>${esc(tr("up.new", { v: d.new.version }))}</b><ul>${(d.new.notes || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul><a href="${esc(d.link)}" target="_blank" rel="noopener noreferrer">${esc(tr("up.notes"))}</a></div>`);
+    if (d.kind === "uv") out.push(`<div class="row">${btn("now", tr("up.now"), "go", d.new.version)}${d.mark ? btn("later", tr("up.later"), "", d.new.version) : ""}</div><div class="mute">${esc(tr("up.stops"))}</div>`);
+    else out.push(`<div class="row"><code>${esc(d.command)}</code></div>`);
+  } else if (d.looked) out.push(`<div class="mute">${esc(tr("up.none", { at: upAt(d.looked) }))}</div>`);
+  out.push(`<div class="row">${btn("check", UP.busy ? tr("up.checking") : tr("up.check"))}<label><input type="checkbox" id="up-auto" ${d.auto ? "checked" : ""}> ${esc(tr("up.auto"))}</label></div><div class="mute">${esc(tr("up.auto_sub"))}</div>`);
+  if (UP.said) out.push(`<div class="row bad">${esc(UP.said)}</div>`);
+  if (d.back) out.push(`<div class="row">${btn("back", tr("up.back", { v: d.back }), "", d.back)}<span class="mute">${esc(tr("up.back_sub"))}</span></div>`);
+  out.push(`<div class="mute" style="margin-top:6px">${esc(tr("up.privacy"))}</div>`);
+  box.innerHTML = out.join("");
+}
+async function upPress(what, more) {
+  UP.busy = what === "check"; UP.said = ""; upDraw();
+  let r = null;
+  try { r = await (await fetch("/api/update", { method: "POST", headers: { "Content-Type": "application/json", "X-Buddy": "1" }, body: JSON.stringify({ what, ...more }) })).json(); } catch (_) {}
+  UP.busy = false;
+  if (r) { UP.d = r; UP.said = r.said || ""; } else UP.said = tr("up.gone");
+  upDraw();
+  if (r && r.running) setTimeout(upLoad, 2000);
+}
+document.getElementById("upcard").addEventListener("click", e => {
+  const b = e.target.closest("[data-up]");
+  if (b) upPress(b.dataset.up, { version: b.dataset.v });
+});
+document.getElementById("upcard").addEventListener("change", e => { if (e.target.id === "up-auto") upPress("auto", { on: e.target.checked }); });
+setInterval(upLoad, 3600 * 1000);  // the quiet mark on the tab: this buddy's own memory, not the network
 function tab(name) {
   document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
   document.getElementById("bench").hidden = name !== "bench";
   document.getElementById("chatview").hidden = name !== "chat";
   document.getElementById("setupview").hidden = name !== "setup";
   document.getElementById("newsview").hidden = name !== "news";
-  if (name === "news") newsLoad(true);
+  if (name === "news") { newsLoad(true); upLoad(); }
   try { localStorage.setItem("tab", name); } catch (_) {}
   if (name === "setup") setupLoad(true);
   if (name === "chat") { chatSeen = ""; loadChat(); document.getElementById("say").focus(); }
@@ -1256,6 +1315,7 @@ function toHash(id) {
 window.addEventListener("hashchange", () => { fromHash(); render(); });
 fromHash();
 newsLoad(false);
+upLoad();
 pushState();
 load();
 setInterval(load, 5000);

@@ -26,9 +26,9 @@ INSTANCE = secrets.token_hex(16)  # new at each start of the process
 
 
 @lru_cache(maxsize=1)
-def _commit() -> str:
+def commit() -> str:
     from . import changes
-    return changes.commit()[0]  # git once per process, not once per poll
+    return changes.commit()[0]  # git once per process, not once per poll; `buddy serve` asks at its start
 
 
 def report(state: Path, bot, scheduler, started: float, now: float | None = None) -> dict:
@@ -41,5 +41,5 @@ def report(state: Path, bot, scheduler, started: float, now: float | None = None
     if scheduler is not None and getattr(scheduler, "tasks", None):
         sched = any(t.name == "scheduler" and t.is_alive() for t in threading.enumerate())
     ok = age is not None and age < alive.GAP and all(channels.values()) and sched is not False
-    return {"ok": ok, "instance": INSTANCE, "version": changes.version(), "commit": _commit(), "up_s": round(now - started),
+    return {"ok": ok, "instance": INSTANCE, "version": changes.version(), "commit": commit(), "up_s": round(now - started),
             "beat_age_s": age, "channels": channels, "scheduler": sched}

@@ -701,10 +701,30 @@ def _branches(st: dict, pid, name: str) -> list[str]:
             and ((pid and (e.get("win") or {}).get("pid") == pid) or where(e.get("by") or "")[1] == name)]
 
 
-def observe(state: Path, tm: dict) -> list[dict]:
+def _ctx_of(wid: int, session_id: str, seen: dict | None) -> tuple[int, str] | None:
+    """_ctx(), asked again only once the session's transcript moved: an idle one's number stays, and
+    each question is a whole `pys capture`. seen: the looker's memory (None: always ask)."""
+    if seen is None:
+        return _ctx(wid)
+    path = next(iter((_claude_home() / "projects").glob(f"*/{session_id}.jsonl")), None) if session_id else None
+    try:
+        at = (wid, path.stat().st_mtime_ns) if path else None
+    except OSError:
+        at = None
+    had = seen.get(session_id)
+    if at and had and had[0] == at:
+        return had[1]
+    ctx = _ctx(wid)
+    if at and ctx:  # nothing read (the window was redrawing): ask again next time
+        seen[session_id] = (at, ctx)
+    return ctx
+
+
+def observe(state: Path, tm: dict, now: tuple[dict, dict] | None = None, seen: dict | None = None) -> list[dict]:
     """The card's rows in roster() order (rel, po, comp, rev, dbg, edu; then area), as they are
-    right now. `kind` is the member's role, `role` its lineage (the page's links name it so)."""
-    sessions, windows = _sessions(), _pys_windows()
+    right now. `kind` is the member's role, `role` its lineage (the page's links name it so).
+    now: (_sessions(), _pys_windows()) already asked, for a look at every team; seen: _ctx_of()."""
+    sessions, windows = now or (_sessions(), _pys_windows())
     stories = [s for s in shorts.shown(state) if s["status"] == "running"]  # the view mode's (privacy.ceiling)
     rows = []
     for x, r in roster(state, tm):
@@ -712,7 +732,7 @@ def observe(state: Path, tm: dict) -> list[dict]:
         s = sessions.get(g["name"])
         pid = s["pid"] if s else None
         wid = windows.get(pid) if pid else None
-        ctx = _ctx(wid) if wid is not None else None
+        ctx = _ctx_of(wid, s["sessionId"], seen) if wid is not None else None
         mine = [st for st in stories if (pid and (st.get("window") or {}).get("pid") == pid)
                 or (st.get("who") and st["who"] == g["name"])]
         rows.append({"kind": r.get("role", "comp"), "role": r["lineage"], "area": r.get("area", ""), "name": g["name"],
@@ -779,11 +799,12 @@ def buttons(tm: dict) -> list[tuple[str, str]]:
     return [(t("btn.reply"), f"team:{tm['team']}:reply")]
 
 
-def _draw(state: Path, channels: list[Channel], tm: dict, opts: dict | None, force: bool = False) -> dict:
+def _draw(state: Path, channels: list[Channel], tm: dict, opts: dict | None, force: bool = False,
+          now: tuple[dict, dict] | None = None, seen: dict | None = None) -> dict:
     """Post the card where it is not yet, change it where it is: only when forced (an event)
     or when the banded facts changed. Called under the lock."""
     opts = opts or settings(None)
-    rows = observe(state, tm)
+    rows = observe(state, tm, now, seen)
     d = digest(tm, rows, opts["age_warn"])
     if not force and d == tm.get("digest"):
         return tm
@@ -804,10 +825,10 @@ def _draw(state: Path, channels: list[Channel], tm: dict, opts: dict | None, for
 
 
 def draw(state: Path, channels: list[Channel], team: str, opts: dict | None = None,
-         force: bool = False) -> dict | None:
+         force: bool = False, now: tuple[dict, dict] | None = None, seen: dict | None = None) -> dict | None:
     with _locked(state):
         tm = load(state, team)
-        return _draw(state, channels, tm, opts, force) if tm else None
+        return _draw(state, channels, tm, opts, force, now, seen) if tm else None
 
 
 def show(state: Path, team: str, opts: dict | None = None) -> str | None:
@@ -862,12 +883,15 @@ def wake(state: Path) -> list[str]:
     return woken
 
 
-def look(state: Path, channels: list[Channel], opts: dict | None = None) -> list[str]:
-    """Redraw the cards whose banded facts changed. Returns their teams."""
+def look(state: Path, channels: list[Channel], opts: dict | None = None, seen: dict | None = None) -> list[str]:
+    """Redraw the cards whose banded facts changed. Returns their teams. The sessions and pys's
+    windows are asked once for all of them (each question is a program of its own)."""
     drawn = []
-    for tm in all_teams(state):
+    teams = all_teams(state)
+    now = (_sessions(), _pys_windows()) if teams else None
+    for tm in teams:
         before = tm.get("digest")
-        after = draw(state, channels, tm["team"], opts)
+        after = draw(state, channels, tm["team"], opts, now=now, seen=seen)
         if after and after.get("digest") != before:
             drawn.append(tm["team"])
     return drawn
@@ -880,7 +904,7 @@ def start_looker(state: Path, channels: list[Channel], opts: dict | None = None,
     import threading
 
     def loop():
-        last = 0.0
+        last, seen = 0.0, {}
         while True:
             try:
                 for n in wake(state):
@@ -890,7 +914,7 @@ def start_looker(state: Path, channels: list[Channel], opts: dict | None = None,
             if time.monotonic() - last >= every:
                 last = time.monotonic()
                 try:
-                    for n in look(state, channels, opts):
+                    for n in look(state, channels, opts, seen):
                         log.info("team %s: card redrawn", n)
                 except Exception:
                     log.exception("looking at the teams failed")

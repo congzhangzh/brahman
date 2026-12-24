@@ -21,7 +21,7 @@ import time
 import tomllib
 from pathlib import Path
 
-from . import asks, configure, install, long_live, long_stories as longs, portable, procs, selfstart, short_stories as shorts, teams, text, topics
+from . import asks, configure, health, install, long_live, long_stories as longs, portable, procs, selfstart, short_stories as shorts, teams, text, topics, update
 from .bot import Bot, Sessions
 from .channel import QUOTA, Linked, outcome, post_all
 from .duties import DUTIES
@@ -40,6 +40,59 @@ def feishu_domain(cfg: dict):
     from .feishu import DOMAINS  # Lark's SDK takes 1.5 s to import (30 s under Wine): only when used
     return DOMAINS[cfg.get("domain", "feishu")]
 
+
+
+def _update(args, state: Path, cfg: dict) -> int:
+    """`buddy update`: the workbench's Updates card in a terminal (update.py). Exit 0 done or nothing to do,
+    1 not done, 2 can't be done this way, 10 (--check) there is a newer release."""
+    text.set_language(cfg.get("buddy", {}).get("language"))
+    t = text.t
+    if args.auto_check:
+        update.remember(state, auto=args.auto_check == "on")
+        print(t(f"update.auto_{args.auto_check}"))
+        return 0
+    have = update.mine()
+    try:
+        if args.back:
+            want = update.back_to(state)
+            if not want:
+                print(t("update.no_back"), file=sys.stderr)
+                return 2
+            print(t("update.back_ask", have=have, v=want))
+        else:
+            new = update.look(state)
+            print(t("update.have", v=have))
+            if not new:
+                print(t("update.newest"))
+                return 0
+            want = new["version"]
+            print(t("update.newer", v=want) + "".join(f"\n  · {x}" for x in new["notes"]) + f"\n  {update.RELEASES}/tag/v{want}")
+            if args.check:
+                return 10
+        spec = update.prepare(state, want, (cfg.get("web") or {}).get("port"), back=args.back, serving=False)
+        print(t("update.stops") if spec["restart"] else t("update.no_service"))
+        if not args.yes:
+            if not sys.stdin.isatty():
+                print(t("update.say_yes"), file=sys.stderr)
+                return 2
+            if input(t("update.sure") + " [y/N] ").strip().lower() not in ("y", "yes"):
+                return 1
+        code = update.start(state, spec, wait=True)
+    except update.Refused as e:
+        print(t(e.key, **{"why": "", "command": ""} | e.kw), file=sys.stderr)
+        return 2
+    last = update._json(state / "update" / "last.json")
+    if code or not last.get("ok"):
+        print(t(last.get("key") or "update.failed", why=last.get("why", ""), command="") + " "
+              + t("update.untouched" if last.get("untouched") else "update.undone" if last.get("undone") else "update.broken"),
+              file=sys.stderr)
+        return 1
+    print(t("update.done", v=last["version"]))
+    return 0
+
+
+def _state_dir() -> Path:
+    return Path(os.environ.get("XDG_STATE_HOME", "~/.local/state")).expanduser() / "work_brahman"
 
 
 def _private(state: Path) -> None:
@@ -648,6 +701,13 @@ def main() -> int:
     t.add_argument("--json", action="store_true", help="the rows as JSON, for scripts and cron")
     t.add_argument("--peers", action="store_true", help="also the peer checks (buddy peer doctor)")
     t.add_argument("--name", default="buddy", help="the service's name")
+    t = sub.add_parser("update", help="look for a newer release and install it, after you say yes")
+    g = t.add_mutually_exclusive_group()
+    g.add_argument("--check", action="store_true", help="only look: installed, newest, what is new (exit 10 when there is a newer one)")
+    g.add_argument("--back", action="store_true", help="one step back, to the version that ran before the last update")
+    g.add_argument("--auto-check", choices=["on", "off"], help="buddy serve looks once a day by itself (off by default); "
+                   "it never installs by itself")
+    t.add_argument("--yes", action="store_true", help="don't ask")
     t = sub.add_parser("service", help="keep `buddy serve` running (systemd on Linux, launchd on macOS, the "
                                        "Startup folder on Windows): install, status, restart, uninstall")
     t.add_argument("action", choices=["install", "status", "restart", "uninstall"],
@@ -882,6 +942,10 @@ def main() -> int:
         path = install.config_path(args.config)
         cfg = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         return remote_setup.main(args.remote, os.environ, cfg)
+    if args.cmd == "update":  # no channel; the state folder only for what it remembers
+        path = install.config_path(args.config)
+        cfg = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        return _update(args, _state_dir(), cfg)
     if args.cmd in ("init", "allow", "config", "doctor", "service", "setup"):  # setting up: no channel, no state
         from . import workbench
         return {"init": install.init, "allow": install.allow, "config": configure.config,
@@ -1163,6 +1227,8 @@ def main() -> int:
                   state, linked, scheduler)
         bot.long_engines = long
         bot.team_opts = team_opts
+        health.commit()  # what this process was started from, before the folder can move on (the Updates card)
+        update.start_looking(state)  # a newer release, once a day and only while the owner's switch is on (update.py)
         # The web first (the owner, 2026-11-26: on a limited network the buddy "hung and no serve"): nothing
         # before it talks to a chat app, and the start-time posts run beside it, each call with its timeout
         w = None

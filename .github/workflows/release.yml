@@ -7,6 +7,10 @@
 # quota shared by every private repo of the account; release files are not), and the draft
 # is published only when every job passed. A failed run leaves a draft nobody downloads.
 #
+# The one exception (the owner, 2026-12-22): a macOS job GitHub never gave a machine (it cancels it after 15
+# minutes, before its first step) holds back neither the release nor PyPI. The release says which file is
+# missing; "Re-run failed jobs" later adds it. A macOS job that started and failed still stops everything.
+#
 # PyPI (as freerdp-tk does it): trusted publishing, no token. Off until the repository
 # variable PYPI_PUBLISH is "true" and pypi.org trusts this workflow (project brahman-buddy,
 # workflow release.yml, environment pypi): a version on PyPI is public and can't be re-uploaded.
@@ -226,27 +230,105 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$GITHUB_REF_NAME" out/* --clobber
 
+  riscv64:
+    # Linux on RISC-V 64, emulated (QEMU): the wheel installed by uv as a new user does it, then the first steps.
+    # No one-file program for it. pycryptodome has no riscv64 wheel on PyPI (looked 2026-12-22): uv compiles it.
+    # The kit's test-riscv64.sh runs this very step (23 minutes there). In the dry run only: publish.sh tags a
+    # commit only after its dry run passed, this job included, and the tag's run builds the same commit.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: riscv64
+      - name: The wheel on emulated riscv64, as uv installs it
+        run: |
+          [ -d wheel ] || uv build --wheel --out-dir wheel
+          t=uv-riscv64gc-unknown-linux-gnu
+          curl -fsSLO "https://github.com/astral-sh/uv/releases/latest/download/$t.tar.gz"
+          curl -fsSLO "https://github.com/astral-sh/uv/releases/latest/download/$t.tar.gz.sha256"
+          sha256sum -c "$t.tar.gz.sha256"
+          tar -xzf "$t.tar.gz"
+          cat > riscv64.sh <<'IN'
+          set -euxo pipefail
+          test "$(uname -m)" = riscv64
+          export DEBIAN_FRONTEND=noninteractive PATH="$HOME/.local/bin:$PATH"
+          apt-get -qq update && apt-get -qq install -y --no-install-recommends ca-certificates gcc libc6-dev > /dev/null
+          uv tool install --python 3.14 /dist/brahman_buddy-*.whl
+          buddy --help > /tmp/help.txt; grep -q "start here" /tmp/help.txt
+          buddy init --yes --telegram-token 0:not-a-bot --language en --workspace /tmp
+          buddy allow tg:42
+          { buddy doctor --offline || true; } > /tmp/doctor.txt; grep -q '❌ claude' /tmp/doctor.txt
+          buddy service install --dry-run | grep "ExecStart=.*buddy -c /root/.config/brahman/buddy.toml serve"
+          buddy setup --yes --no-pys > /dev/null; test -f ~/.claude/rules/brahman-team.md
+          n=$(buddy short start "riscv64" --mark build | tail -1); buddy short mark "$n" build; buddy short done "$n"
+          # the compiled dependency: a key, a signature and a cipher, what web push and APNs use of it
+          "$(uv tool dir)/brahman-buddy/bin/python" - <<'PY'
+          import platform
+          from Crypto.Cipher import AES
+          from Crypto.Hash import SHA256
+          from Crypto.PublicKey import ECC
+          from Crypto.Signature import DSS
+          k = ECC.generate(curve="P-256"); h = SHA256.new(b"x")
+          DSS.new(k.public_key(), "fips-186-3").verify(h, DSS.new(k, "fips-186-3").sign(h))
+          c, tag = AES.new(b"k" * 16, AES.MODE_GCM, nonce=b"n" * 12).encrypt_and_digest(b"hello")
+          assert AES.new(b"k" * 16, AES.MODE_GCM, nonce=b"n" * 12).decrypt_and_verify(c, tag) == b"hello"
+          print("riscv64 passed: Python", platform.python_version(), platform.machine())
+          PY
+          IN
+          "${DOCKER:-docker}" run --rm --platform linux/riscv64 -v "$PWD/wheel:/dist:ro" -v "$PWD/$t/uv:/usr/local/bin/uv:ro" \
+            -v "$PWD/riscv64.sh:/riscv64.sh:ro" docker.io/library/debian:trixie-slim bash /riscv64.sh
+
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [executable, wheel, setup-with-pys]  # every platform passed, or this never runs
+    # always(): a job that did not pass would skip this one before it could look why; the first step decides
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.wheel.result == 'success'
+    needs: [executable, wheel, setup-with-pys]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read  # this run's jobs
     steps:
+      - name: Every platform passed, or only a Mac never came
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # one line per job that must have passed: "ok", "no-mac" (cancelled with no step run), "not-run" (riscv64 on
+          # a tag: its dry run had it) or "FAILED"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '
+            .jobs[] | select(.name | test("^(executable|setup-with-pys|wheel|riscv64)")) |
+            (if .conclusion == "success" then "ok"
+             elif .conclusion == "cancelled" and (.steps | length) == 0 and (.name | test("\\(macos-")) then "no-mac"
+             elif .conclusion == "skipped" and .name == "riscv64" then "not-run"
+             else "FAILED" end) + "\t" + .name' | tee jobs.txt
+          grep -q "^ok" jobs.txt
+          if grep -q "^FAILED" jobs.txt; then exit 1; fi
+      - uses: actions/checkout@v5
       - name: Sums, then publish the draft
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           mkdir out && cd out
-          gh release download "$GITHUB_REF_NAME"
-          sha256sum * > SHA256SUMS && cat SHA256SUMS
-          gh release upload "$GITHUB_REF_NAME" SHA256SUMS --clobber
-          gh release edit "$GITHUB_REF_NAME" --draft=false
+          # only this workflow's files: a later re-run finds the workbench bundles and the old sums there too
+          gh release download "$GITHUB_REF_NAME" --pattern 'buddy-*' --pattern 'brahman_buddy-*'
+          for f in buddy-linux-x86_64 buddy-linux-arm64 buddy-windows-x64.exe buddy-windows-arm64.exe; do test -s "$f"; done
+          ls brahman_buddy-*.whl brahman_buddy-*.tar.gz
+          sha256sum -- * > ../SHA256SUMS && cat ../SHA256SUMS
+          missing=
+          for f in buddy-macos-arm64 buddy-macos-x86_64; do [ -s "$f" ] || missing="$missing \`$f\`"; done
+          { if [ -n "$missing" ]; then
+              printf '> **Not in this release yet:**%s. GitHub had no free Mac to build it. On that Mac, use `uv tool install brahman-buddy`.\n\n' "$missing"
+            fi; cat ../.github/release-notes.md; } > ../notes.md
+          gh release upload "$GITHUB_REF_NAME" ../SHA256SUMS --clobber
+          gh release edit "$GITHUB_REF_NAME" --notes-file ../notes.md --draft=false
 
   pypi:
-    if: startsWith(github.ref, 'refs/tags/v') && vars.PYPI_PUBLISH == 'true'
-    needs: [publish]  # only what was released here, after every platform passed
+    # always(), or a Mac that never came would skip this too, although publish passed
+    if: always() && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v') && vars.PYPI_PUBLISH == 'true'
+    needs: [publish]  # only what was released here
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -260,3 +342,5 @@ jobs:
         # check refuses (20261207.7, 2026-12-13: InvalidDistribution, no PKG-INFO, on a rerun after they were added)
         run: gh release download "$GITHUB_REF_NAME" --dir dist --pattern "brahman_buddy-*.whl" --pattern "brahman_buddy-*.tar.gz"
       - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true  # a re-run that adds a late Mac's file finds the version there

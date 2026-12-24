@@ -157,7 +157,7 @@ def private_ref(state: Path, ref: str) -> bool | None:
     if kind not in ("short-story", "long-story"):
         return None
     mod = short_stories if kind == "short-story" else long_stories
-    return is_private(mod.load(state, int(n)) if n.isdigit() else None)
+    return is_private(mod.peek(state, int(n)) if n.isdigit() else None)
 
 
 # ---- the page's public view: a cookie per browser, at most VIEW_HOURS --------------------------
@@ -417,7 +417,7 @@ def ref_level(state: Path, ref: str) -> str | None:
     if p is None:
         return None
     kind, _, n = ref.partition(":")
-    if kind == "short-story" and n.isdigit() and (short_stories.load(state, int(n)) or {}).get(FIELD):
+    if kind == "short-story" and n.isdigit() and (short_stories.peek(state, int(n)) or {}).get(FIELD):
         return SUPER
     return "private" if p else "public"
 

@@ -479,7 +479,7 @@ def _ended(state: Path, channels: list, number: int) -> None:
 def pump(state: Path, channels: list, engines: dict | None = None) -> None:
     """Every live story's new events; a /frompys that waited for a terminal or a release
     to end starts the live session once nobody holds it."""
-    for s in L.all_stories(state):
+    for s in L.peek_all(state):  # twice a second: read, never changed here
         if s.get("live"):
             drain(state, channels, s["id"])
             s = L.load(state, s["id"])

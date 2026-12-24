@@ -5,6 +5,24 @@ once, at the first start of a new version (following `[notify]`).
 
 ## Unreleased
 
+## 20261224.1
+
+- **Check for updates and install one from the page**: the What's new tab has an Updates card with "Check for updates",
+  what is new, "Update now", "Later", and one step back to the version that ran before. "Look for updates
+  automatically" is off unless you turn it on; then the buddy looks once a day, puts a quiet mark on the tab, and
+  never installs by itself. No update check happens unless you turn it on or press the button; the look is a plain
+  read of PyPI (and of GitHub for the notes), which see your internet address and nothing else.
+- **Only a file our own release workflow signed is installed**: its SHA-256 and its PyPI attestation are checked before
+  anything is replaced. If the new version does not answer within a minute, the old one comes back by itself.
+- **`buddy update`** does the same in a terminal: `--check`, `--back`, `--auto-check on|off`; it asks once (`--yes`: not).
+  A buddy installed by `uv tool install` updates itself on Linux and macOS; for pip, pipx, a standalone file, the
+  offline bundle and Windows it shows what to run, and touches nothing.
+- **The buddy uses much less processor time** with many stories: a story, a chat and a session are read again only when
+  their file changed, and the team card asks for the windows once instead of once per team.
+- **Linux on RISC-V 64**: `uv tool install brahman-buddy` is now tried there for each release, under emulation. It
+  needs a C compiler (one dependency is built during the install), and Claude Code has no riscv64 build yet, so
+  the buddy cannot run an agent on such a machine: short stories work, answers from Claude do not.
+
 ## 20261222.1
 
 - **A story card's question turns its tab red** (py-screen): `buddy-short ask` also marks the window of the session

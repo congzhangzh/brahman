@@ -48,6 +48,13 @@ stories are not tried on Windows yet). The
 buddy runs in Python's UTF-8 mode there (it starts itself again with `-X utf8`), so files and
 pipes are UTF-8 as on Linux.
 
+On Linux on RISC-V 64: install it with uv, and have a C compiler there first (Debian: `apt install
+gcc libc6-dev`), since one dependency, pycryptodome, has no ready-made riscv64 build. Each release
+tries this under emulation (Debian, QEMU): the install, `init`, `allow`, `doctor`, `setup`, a
+short story. Not tried on a real board. Claude Code and Codex have no riscv64 build (looked
+2026-12-22), so there the buddy cannot run an agent: no answers from Claude in the chats and no
+long stories; short stories need none. There is no standalone `buddy` file for it.
+
 ```bash
 uv tool install brahman-buddy             # from PyPI (or ./brahman_buddy-<version>-py3-none-any.whl)
 buddy init                  # language, workspace, the token from @BotFather (/newbot)
@@ -61,8 +68,17 @@ buddy tui                   # doctor, config, peers and the peer log in one scre
 buddy config                # later: change the language, chats, tokens, pairing, port
 buddy service status        # running? since when, its pid, where the log is (exit 3: not running)
 buddy service restart       # after an upgrade or a config change
+buddy update                # a newer release? shows what is new, asks, installs it, restarts (--check: only looks)
 buddy service uninstall     # stop it starting by itself (the unit/plist is kept as a backup)
 ```
+
+**Updates.** No update check happens unless you turn it on or press the button. The workbench's What's new tab has the
+button and the switch "Look for updates automatically" (off by default; on, it looks once a day and never installs by
+itself); `buddy update` is the same in a terminal. The look is a plain read of PyPI, and of GitHub for the notes: they
+see your internet address, as any web page does, and nothing about this computer is sent. A press installs only a file
+whose SHA-256 and signature (PyPI's attestation) prove that this project's own release workflow built it; the version
+before is kept, comes back by itself when the new one does not start, and is one press away later (`buddy update
+--back`). This works for `uv tool install` on Linux and macOS; installed another way, the buddy shows what to run.
 
 **One screen for the setup.** `buddy tui` has four views, Tab between them: **Doctor** (the
 quick checks at once, `r` every check, each ❌ with its fix), **Config** (what `buddy config`

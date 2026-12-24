@@ -36,7 +36,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import portable, procs
+from . import portable, procs, records
 from .channel import Channel
 from .text import app, t
 
@@ -80,6 +80,15 @@ def _save(state: Path, story: dict) -> None:
 def all_stories(state: Path) -> list[dict]:
     return sorted((json.loads(p.read_text(encoding="utf-8")) for p in _dir(state).glob("*.json") if p.stem.isdigit()),
                   key=lambda s: s["id"])
+
+
+def peek_all(state: Path) -> list[dict]:
+    """all_stories() to look at, not to change (records.py): for the looks that repeat."""
+    return records.numbered(_dir(state))
+
+
+def peek(state: Path, number: int) -> dict | None:
+    return records.one(state / "long_stories", number)
 
 
 def by_session(state: Path, session_id: str) -> dict | None:

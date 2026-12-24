@@ -59,6 +59,11 @@ person's own login; a scheduled job or duty never calls it (if one ever must, an
 purpose and shown in the audit). Every review asks: a new model call at run time, why can't a
 script do it?
 
+**A missing Mac never holds a release** (the owner, 2026-12-22: "for all team, if github mac starvation, make mac
+optional"): when GitHub gives a macOS job no machine (cancelled or still queued after about 15 minutes, no step run),
+the release goes on with the other systems. Its notes name what is missing or untested on macOS; add it later under
+the same number when that is possible, else with the next release. A Mac job that ran and failed is a failure.
+
 **Plain tables for the owner, one per role** (the owner, 2026-12-05: "say human word"; "po focus on feature, and
 rel focus on engineering and release"; "rel response for po's expect"). No commit ids, run ids, paths or member
 names in what he reads; they stay in books and messages between sessions. Status everywhere: ✅ Out · 🛠 Building ·
