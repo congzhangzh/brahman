@@ -5,6 +5,12 @@ once, at the first start of a new version (following `[notify]`).
 
 ## Unreleased
 
+## 20261224.3
+
+- **The workbench opens faster from another machine**: the page, its data and the chat are sent compressed, about a third to
+  a sixth of the size.
+- When the workbench's port is taken, the buddy says so, not `AttributeError`.
+
 ## 20261224.2
 
 - **An update gets through on a slow or broken line**: a download that was cut off goes on where it stopped, and all of

@@ -60,6 +60,7 @@ that this server never answers.
 
 import copy
 import errno
+import gzip
 import json
 import logging
 import os
@@ -102,6 +103,8 @@ class LoopbackServer(ThreadingHTTPServer):
     localhost is 127.0.0.1 only, nothing to take), or the port taken on ::1: `twin_taken`, said in
     health's `warn` (the service still runs: refusing to start would let any local user stop it by
     binding [::1] first). Port 0 picks one free on both."""
+
+    twin = also = None  # a port taken on 127.0.0.1: the base class closes this server before they are set
 
     def __init__(self, port: int, handler):
         for _ in range(8):
@@ -157,6 +160,22 @@ def _owner(client_port: int, server_port: int, client_ip: str | None = None) -> 
         uid = portable.peer_uid(client_port, server_port, client_ip)
         return uid is None or uid == os.getuid()
     return portable.peer_uid(client_port, server_port) == os.getuid()
+
+# The answers sent compressed when the browser takes it (over a slow or far line the page came in 3-4 s): the page,
+# its data (1.2 MB, asked every 5 s: 0.19 MB, 12 ms of work) and the chat. Only these: an answer that holds a secret
+# beside text from outside must never be compressed (its length would tell the secret, BREACH); none of the three does.
+PACKED = ("/", "/api/data", "/api/chat")
+
+
+def takes_gzip(accept: str | None) -> bool:
+    """Accept-Encoding allows gzip: named, or `*`, and not with q=0."""
+    q = {}
+    for part in (accept or "").lower().split(","):
+        name, _, rest = part.partition(";")
+        m = re.search(r"q\s*=\s*([\d.]+)", rest)
+        q[name.strip()] = m is None or m[1].strip("0.") != ""
+    return q.get("gzip", q.get("*", False))
+
 
 TOKENS = next((p for p in (HERE.parent.parent / "design" / "tokens.css",  # in the repository
                            HERE / "static" / "tokens.css") if p.exists()),  # in a wheel (the kit copies it)
@@ -784,7 +803,15 @@ class Web:
                 self._send(200, json.dumps(obj, ensure_ascii=False).encode(), "application/json")
 
             def _send(self, code: int, body: bytes, kind: str):
+                small = self.command == "GET" and self.path.split("?")[0] in PACKED and code == 200
+                packed = small and len(body) > 1400 and takes_gzip(self.headers.get("Accept-Encoding"))
+                if packed:
+                    body = gzip.compress(body, 4)
                 self.send_response(code)
+                if small:
+                    self.send_header("Vary", "Accept-Encoding")
+                if packed:
+                    self.send_header("Content-Encoding", "gzip")
                 self.send_header("Content-Type", f"{kind}; charset=utf-8")
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("X-Frame-Options", "DENY")  # no other page may frame it (clickjacking)
